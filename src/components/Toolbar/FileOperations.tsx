@@ -79,8 +79,12 @@ function FileOperations() {
   const handleExportPNG = async () => {
     setSaveOpen(false);
     try {
+      // Exclude temporary on-canvas preview layers (text/shape/flip-rotate editors)
+      const exportLayers = project.layers.filter(
+        (l) => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__' && l.id !== '__modify_canvas_preview__'
+      );
       const blob = await exportCanvasToPNG(
-        project.layers, project.canvas.width, project.canvas.height,
+        exportLayers, project.canvas.width, project.canvas.height,
         exportScale, project.canvas.backgroundColor, project.canvas,
       );
       const url = URL.createObjectURL(blob);

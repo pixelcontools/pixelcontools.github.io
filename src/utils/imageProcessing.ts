@@ -147,6 +147,76 @@ export const applyTransparencyMask = (
 };
 
 /**
+ * Rotates and/or flips an image, returning a new data URI sized to fit the
+ * rotated content exactly (bounding box grows for non-90° angles).
+ *
+ * Transform order matches CSS `rotate(deg) scaleX(-1) scaleY(-1)`: the image is
+ * flipped first (in its own space), then rotated. Rendered with
+ * `imageSmoothingEnabled = false` to honor the pixel-perfect invariant — pixel
+ * art rotates via nearest-neighbor rather than blurring.
+ *
+ * @param imageData - The base64 data URI of the source image.
+ * @param degrees - Clockwise rotation in degrees (any value; wraps naturally).
+ * @param flipH - Mirror horizontally.
+ * @param flipV - Mirror vertically.
+ * @returns Promise resolving to the transformed data URI plus its new dimensions.
+ */
+export const rotateAndFlipImage = (
+  imageData: string,
+  degrees: number,
+  flipH: boolean,
+  flipV: boolean
+): Promise<{ dataUrl: string; width: number; height: number }> => {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const rad = (degrees * Math.PI) / 180;
+        const cos = Math.abs(Math.cos(rad));
+        const sin = Math.abs(Math.sin(rad));
+
+        // New canvas must be large enough to contain the rotated w×h box.
+        const newW = Math.max(1, Math.ceil(w * cos + h * sin));
+        const newH = Math.max(1, Math.ceil(w * sin + h * cos));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = newW;
+        canvas.height = newH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Could not get canvas context'));
+          return;
+        }
+
+        // Pixel-perfect: no interpolation when rotating pixel art.
+        ctx.imageSmoothingEnabled = false;
+
+        // Rotate/flip about the centre so the artwork stays centred in the box.
+        ctx.translate(newW / 2, newH / 2);
+        ctx.rotate(rad);
+        ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+        ctx.drawImage(img, -w / 2, -h / 2);
+
+        resolve({ dataUrl: canvas.toDataURL('image/png'), width: newW, height: newH });
+      } catch (err) {
+        console.error('rotateAndFlipImage processing error:', err);
+        reject(err);
+      }
+    };
+
+    img.onerror = (err) => {
+      console.error('rotateAndFlipImage load error:', err);
+      reject(new Error('Failed to load image'));
+    };
+
+    img.src = imageData;
+  });
+};
+
+/**
  * Converts a Blob to a base64 data URI
  * Used for clipboard image pasting
  */
