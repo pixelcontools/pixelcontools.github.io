@@ -14,7 +14,7 @@ const MIN_SUPPORTED_VERSION = '1.0.0';
 export function serializeProject(project: ProjectData): string {
   // Filter out temporary canvas preview layers before serializing
   const filteredLayers = project.layers.filter(
-    layer => layer.id !== '__text_canvas_preview__' && layer.id !== '__shape_canvas_preview__'
+    layer => layer.id !== '__text_canvas_preview__' && layer.id !== '__shape_canvas_preview__' && layer.id !== '__modify_canvas_preview__'
   );
 
   const serialized: ProjectData = {
@@ -54,7 +54,7 @@ export async function deserializeProject(jsonString: string): Promise<ProjectDat
     // Filter out temporary canvas preview layers
     if (data.layers) {
       data.layers = data.layers.filter(
-        (layer: any) => layer.id !== '__text_canvas_preview__' && layer.id !== '__shape_canvas_preview__'
+        (layer: any) => layer.id !== '__text_canvas_preview__' && layer.id !== '__shape_canvas_preview__' && layer.id !== '__modify_canvas_preview__'
       );
     }
 

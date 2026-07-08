@@ -1084,7 +1084,7 @@ const useCompositorStore = create<CompositorStore>()(
         const filteredProject = {
           ...projectData,
           layers: projectData.layers.filter(
-            l => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__'
+            l => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__' && l.id !== '__modify_canvas_preview__'
           )
         };
         set({

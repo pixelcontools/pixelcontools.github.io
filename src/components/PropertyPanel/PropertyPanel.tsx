@@ -8,6 +8,7 @@ import TransparencyMaskModal from '../Modals/TransparencyMaskModal';
 import BgRemovalModal from '../Modals/BgRemovalModal';
 import PixelatorModal from '../Modals/PixelatorModal';
 import CropModal from '../Modals/CropModal';
+import FlipRotateModal from '../Modals/FlipRotateModal';
 import { useState } from 'react';
 
 /**
@@ -25,6 +26,8 @@ function PropertyPanel() {
   const [isPixelatorModalOpen, setIsPixelatorModalOpen] = useState(false);
   const [pixelatorLayerId, setPixelatorLayerId] = useState<string | null>(null);
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
+  const [isFlipRotateModalOpen, setIsFlipRotateModalOpen] = useState(false);
+  const [flipRotateLayerId, setFlipRotateLayerId] = useState<string | null>(null);
   const [isBgRemovalModalOpen, setIsBgRemovalModalOpen] = useState(false);
 
   return (
@@ -102,6 +105,20 @@ function PropertyPanel() {
                     <span>Crop</span>
                   </button>
                   <button
+                    id="btn-open-flip-rotate-modal"
+                    onClick={() => { setFlipRotateLayerId(selectedLayers[0].id); setIsFlipRotateModalOpen(true); }}
+                    className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
+                    aria-label="Open flip / rotate"
+                  >
+                    <svg className="w-4 h-4 flex-shrink-0 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 2v6h-6" />
+                      <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
+                      <path d="M3 22v-6h6" />
+                      <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
+                    </svg>
+                    <span>Flip / Rotate</span>
+                  </button>
+                  <button
                     id="btn-open-pixelator-modal"
                     onClick={() => { setPixelatorLayerId(selectedLayers[0].id); setIsPixelatorModalOpen(true); }}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
@@ -174,6 +191,19 @@ function PropertyPanel() {
             isOpen={isPixelatorModalOpen}
             onClose={() => setIsPixelatorModalOpen(false)}
             layer={pixelatorLayer}
+          />
+        ) : null;
+      })()}
+
+      {/* FlipRotateModal — rendered outside selection guard so its on-canvas
+          preview layer can't yank the modal out from under itself */}
+      {(() => {
+        const flipRotateLayer = flipRotateLayerId ? project.layers.find(l => l.id === flipRotateLayerId) : null;
+        return flipRotateLayer ? (
+          <FlipRotateModal
+            isOpen={isFlipRotateModalOpen}
+            onClose={() => setIsFlipRotateModalOpen(false)}
+            layer={flipRotateLayer}
           />
         ) : null;
       })()}

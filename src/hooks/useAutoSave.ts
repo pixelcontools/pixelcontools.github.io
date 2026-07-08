@@ -23,7 +23,7 @@ export function useAutoSave() {
           const filtered = {
             ...cachedProject,
             layers: cachedProject.layers.filter(
-              l => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__'
+              l => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__' && l.id !== '__modify_canvas_preview__'
             )
           };
           loadProject(filtered);
@@ -51,7 +51,7 @@ export function useAutoSave() {
       const projectToSave = {
         ...project,
         layers: project.layers.filter(
-          l => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__'
+          l => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__' && l.id !== '__modify_canvas_preview__'
         )
       };
       // console.log('[AutoSave] Saving project to cache...');
