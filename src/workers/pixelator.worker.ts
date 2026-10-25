@@ -285,19 +285,22 @@ function resampleBilinear(srcData: ImageData, width: number, height: number): Im
                       if (weight <= 0) continue;
                       
                       const srcIdx = (sy * srcData.width + sx) * 4;
-                      r += src[srcIdx] * weight;
-                      g += src[srcIdx + 1] * weight;
-                      b += src[srcIdx + 2] * weight;
-                      a += src[srcIdx + 3] * weight;
+                      // Alpha-weighted (premultiplied) so the hidden RGB of transparent
+                      // pixels (black after a canvas round trip) can't bleed into edges
+                      const wa = weight * src[srcIdx + 3];
+                      r += src[srcIdx] * wa;
+                      g += src[srcIdx + 1] * wa;
+                      b += src[srcIdx + 2] * wa;
+                      a += wa;
                       totalWeight += weight;
                   }
               }
-              
+
               const destIdx = (y * width + x) * 4;
-              if (totalWeight > 0) {
-                  destData[destIdx] = r / totalWeight;
-                  destData[destIdx + 1] = g / totalWeight;
-                  destData[destIdx + 2] = b / totalWeight;
+              if (a > 0) {
+                  destData[destIdx] = r / a;
+                  destData[destIdx + 1] = g / a;
+                  destData[destIdx + 2] = b / a;
                   destData[destIdx + 3] = a / totalWeight;
               }
           }
@@ -323,18 +326,23 @@ function resampleBilinear(srcData: ImageData, width: number, height: number): Im
       const dy = srcY - y1;
       
       const destIdx = (y * width + x) * 4;
-      
-      for (let c = 0; c < 4; c++) {
-        const v1 = src[(y1 * srcData.width + x1) * 4 + c];
-        const v2 = src[(y1 * srcData.width + x2) * 4 + c];
-        const v3 = src[(y2 * srcData.width + x1) * 4 + c];
-        const v4 = src[(y2 * srcData.width + x2) * 4 + c];
-        
-        const top = v1 * (1 - dx) + v2 * dx;
-        const bottom = v3 * (1 - dx) + v4 * dx;
-        const value = top * (1 - dy) + bottom * dy;
-        
-        destData[destIdx + c] = Math.round(value);
+      const i1 = (y1 * srcData.width + x1) * 4;
+      const i2 = (y1 * srcData.width + x2) * 4;
+      const i3 = (y2 * srcData.width + x1) * 4;
+      const i4 = (y2 * srcData.width + x2) * 4;
+
+      // Alpha-weighted (premultiplied) interpolation, same reason as the box branch
+      const w1 = (1 - dx) * (1 - dy) * src[i1 + 3];
+      const w2 = dx * (1 - dy) * src[i2 + 3];
+      const w3 = (1 - dx) * dy * src[i3 + 3];
+      const w4 = dx * dy * src[i4 + 3];
+      const aSum = w1 + w2 + w3 + w4;
+
+      destData[destIdx + 3] = Math.round(aSum);
+      if (aSum > 0) {
+        for (let c = 0; c < 3; c++) {
+          destData[destIdx + c] = Math.round((src[i1 + c] * w1 + src[i2 + c] * w2 + src[i3 + c] * w3 + src[i4 + c] * w4) / aSum);
+        }
       }
     }
   }
@@ -386,9 +394,11 @@ function resampleLanczos(imageData: ImageData, width: number, height: number): I
                 if (weight === 0) continue;
                 
                 const srcIdx = (y * srcWidth + i) * 4;
-                r += srcData[srcIdx] * weight;
-                g += srcData[srcIdx + 1] * weight;
-                b += srcData[srcIdx + 2] * weight;
+                // Premultiply: tempBuffer holds alpha-weighted RGB until the vertical pass
+                const wa = weight * srcData[srcIdx + 3] / 255;
+                r += srcData[srcIdx] * wa;
+                g += srcData[srcIdx + 1] * wa;
+                b += srcData[srcIdx + 2] * wa;
                 a_val += srcData[srcIdx + 3] * weight;
                 totalWeight += weight;
             }
@@ -437,11 +447,15 @@ function resampleLanczos(imageData: ImageData, width: number, height: number): I
             
             const destIdx = (y * width + x) * 4;
             if (totalWeight > 0) {
-                // Clamp values to 0-255 for final output
-                destData[destIdx] = Math.max(0, Math.min(255, r / totalWeight));
-                destData[destIdx + 1] = Math.max(0, Math.min(255, g / totalWeight));
-                destData[destIdx + 2] = Math.max(0, Math.min(255, b / totalWeight));
-                destData[destIdx + 3] = Math.max(0, Math.min(255, a_val / totalWeight));
+                // Un-premultiply, then clamp values to 0-255 for final output
+                const alpha = Math.max(0, Math.min(255, a_val / totalWeight));
+                if (alpha >= 1) {
+                    const unpremul = 255 / a_val;
+                    destData[destIdx] = Math.max(0, Math.min(255, r * unpremul));
+                    destData[destIdx + 1] = Math.max(0, Math.min(255, g * unpremul));
+                    destData[destIdx + 2] = Math.max(0, Math.min(255, b * unpremul));
+                    destData[destIdx + 3] = alpha;
+                }
             }
         }
     }
