@@ -1,8 +1,22 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import { useEffect, useRef, useState } from 'react';
 import useCompositorStore from '../../store/compositorStore';
+import { Layer } from '../../types/compositor.types';
+import { usePointerGestures } from '../../hooks/usePointerGestures';
+import { clampZoom } from '../../utils/zoom';
 import GridOverlay from './GridOverlay';
 import DragInfoTooltip from './DragInfoTooltip';
+
+/** Compatibility mouse events arrive shortly after a touch; ignore mouse input this long after one. */
+const TOUCH_MOUSE_GUARD_MS = 800;
+
+/** Topmost visible layer containing a canvas-space point. */
+function layerAtPoint(layers: Layer[], x: number, y: number): Layer | undefined {
+  return [...layers]
+    .filter((layer) => layer.visible)
+    .sort((a, b) => b.zIndex - a.zIndex)
+    .find((layer) => x >= layer.x && x < layer.x + layer.width && y >= layer.y && y < layer.y + layer.height);
+}
 
 /**
  * Canvas renderer component
@@ -26,6 +40,7 @@ function CanvasRenderer() {
   const startDraggingLayer = useCompositorStore((state) => state.startDraggingLayer);
   const updateDragPosition = useCompositorStore((state) => state.updateDragPosition);
   const stopDraggingLayer = useCompositorStore((state) => state.stopDraggingLayer);
+  const cancelDraggingLayer = useCompositorStore((state) => state.cancelDraggingLayer);
   const setViewport = useCompositorStore((state) => state.setViewport);
   const removeLayer = useCompositorStore((state) => state.removeLayer);
   const updateLayer = useCompositorStore((state) => state.updateLayer);
@@ -40,6 +55,17 @@ function CanvasRenderer() {
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
   const [hoverCoords, setHoverCoords] = useState<{ x: number; y: number } | null>(null);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+
+  // Touch gesture state (see usePointerGestures below)
+  const lastTouchAtRef = useRef(-Infinity);
+  const touchDragRef = useRef<{
+    kind: 'move' | 'pan';
+    layerId?: string;
+    worldStart: { x: number; y: number };
+    last: { x: number; y: number };
+    active: boolean;
+  } | null>(null);
+  const isCompatMouseEvent = () => performance.now() - lastTouchAtRef.current < TOUCH_MOUSE_GUARD_MS;
 
   /**
    * Decode base64 image data and cache it
@@ -235,7 +261,8 @@ function CanvasRenderer() {
       const half = bw / 2;
       ctx.strokeRect(half, half, canvas.width - bw, canvas.height - bw);
     }
-  }, [project, loadedImages, isDraggingLayer, dragLayerId, dragOffsetX, dragOffsetY]);
+    // Viewport changes are a CSS transform; redrawing every layer on each pan or pinch frame is wasted work.
+  }, [project.layers, project.canvas, loadedImages, isDraggingLayer, dragLayerId, dragOffsetX, dragOffsetY]);
 
   /**
    * Calculate world coordinates from mouse position
@@ -281,6 +308,7 @@ function CanvasRenderer() {
    * When leftClickPan is OFF: left-click drags layers, middle-click pans (default)
    */
   const handleCanvasMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isCompatMouseEvent()) return; // touch is handled by the pointer gestures
     // console.log('[DEBUG] Canvas mouse down event fired');
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -356,6 +384,7 @@ function CanvasRenderer() {
   };
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isCompatMouseEvent()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -388,6 +417,7 @@ function CanvasRenderer() {
   };
 
   const handleCanvasMouseUp = () => {
+    if (isCompatMouseEvent()) return;
     setIsPanning(false);
     stopDraggingLayer();
     // console.log('[DEBUG] Layer drag ended');
@@ -412,12 +442,109 @@ function CanvasRenderer() {
     setViewport({ zoom: newZoom });
   };
 
+  // ─── Touch (Pointer Events) ──────────────────────────────────────────
+  // One finger on a selected, unlocked layer moves it; one finger elsewhere
+  // pans; a tap selects; two fingers pinch-zoom around their midpoint and
+  // pan; a double-tap fits. Mouse and pen keep the handlers above.
+
+  /** Canvas-space point under a client point, from the latest store state. */
+  const worldAt = (clientX: number, clientY: number) => {
+    const container = containerRef.current;
+    const { canvas, viewport } = useCompositorStore.getState().project;
+    if (!container) return { x: 0, y: 0 };
+    const rect = container.getBoundingClientRect();
+    const zoom = viewport.zoom / 100;
+    return {
+      x: canvas.width / 2 + (clientX - rect.left - rect.width / 2) / zoom + viewport.panX,
+      y: canvas.height / 2 + (clientY - rect.top - rect.height / 2) / zoom + viewport.panY,
+    };
+  };
+
+  const touchGestures = usePointerGestures({
+    accept: (e) => e.pointerType === 'touch',
+    onStart: (p, e) => {
+      lastTouchAtRef.current = performance.now();
+      // Let taps on the selection icons through as clicks
+      if ((e.target as Element).closest?.('.selection-tool-icon')) return false;
+      e.preventDefault();
+      const state = useCompositorStore.getState();
+      const worldStart = worldAt(p.x, p.y);
+      const hit = layerAtPoint(state.project.layers, worldStart.x, worldStart.y);
+      const canMove = !!hit && !hit.locked && state.selectedLayerIds.includes(hit.id);
+      touchDragRef.current = { kind: canMove ? 'move' : 'pan', layerId: hit?.id, worldStart, last: p, active: false };
+    },
+    onMove: (p, _e, dragging) => {
+      lastTouchAtRef.current = performance.now();
+      const drag = touchDragRef.current;
+      if (!drag) return;
+      if (!drag.active) {
+        if (!dragging) return; // still inside the tap slop
+        drag.active = true;
+        if (drag.kind === 'move' && drag.layerId) {
+          startDraggingLayer(drag.layerId, drag.worldStart.x, drag.worldStart.y);
+        }
+      }
+      if (drag.kind === 'move') {
+        const world = worldAt(p.x, p.y);
+        updateDragPosition(world.x, world.y);
+        setMousePos({ x: p.x, y: p.y });
+      } else {
+        const { viewport } = useCompositorStore.getState().project;
+        const zoom = viewport.zoom / 100;
+        setViewport({
+          panX: viewport.panX - (p.x - drag.last.x) / zoom,
+          panY: viewport.panY - (p.y - drag.last.y) / zoom,
+        });
+      }
+      drag.last = p;
+    },
+    onEnd: (p, _e, tap) => {
+      lastTouchAtRef.current = performance.now();
+      const drag = touchDragRef.current;
+      touchDragRef.current = null;
+      if (drag?.active && drag.kind === 'move') stopDraggingLayer();
+      if (tap) {
+        const world = worldAt(p.x, p.y);
+        const hit = layerAtPoint(useCompositorStore.getState().project.layers, world.x, world.y);
+        if (hit) selectLayer(hit.id, false);
+        else deselectAllLayers();
+      }
+    },
+    onCancel: () => {
+      const drag = touchDragRef.current;
+      touchDragRef.current = null;
+      if (drag?.active && drag.kind === 'move') cancelDraggingLayer();
+    },
+    onDoubleTap: () => window.fitCanvasToScreen?.(),
+    onPinch: ({ center, prevCenter, scale }) => {
+      lastTouchAtRef.current = performance.now();
+      const container = containerRef.current;
+      if (!container) return;
+      const { canvas, viewport } = useCompositorStore.getState().project;
+      const rect = container.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const oldZoom = viewport.zoom / 100;
+      const newZoomPct = clampZoom(viewport.zoom * scale);
+      const newZoom = newZoomPct / 100;
+      // Keep the canvas point that was under the previous midpoint under the current one
+      const worldX = canvas.width / 2 + (prevCenter.x - cx) / oldZoom + viewport.panX;
+      const worldY = canvas.height / 2 + (prevCenter.y - cy) / oldZoom + viewport.panY;
+      setViewport({
+        zoom: newZoomPct,
+        panX: worldX - canvas.width / 2 - (center.x - cx) / newZoom,
+        panY: worldY - canvas.height / 2 - (center.y - cy) / newZoom,
+      });
+    },
+  });
+
   return (
     <div
       ref={containerRef}
       id="canvas-renderer"
       className={`relative w-full h-full bg-canvas-bg overflow-hidden ${effectivePanMode ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-crosshair'}`}
-      style={{ paddingTop: '20px', paddingLeft: '20px' }}
+      style={{ paddingTop: '20px', paddingLeft: '20px', touchAction: 'none' }}
+      {...touchGestures}
       onMouseDown={handleCanvasMouseDown}
       onMouseMove={handleCanvasMouseMove}
       onMouseUp={handleCanvasMouseUp}
@@ -427,7 +554,8 @@ function CanvasRenderer() {
       {/* Canvas container with centering and scrollbars */}
       <div
         className="w-full h-full flex items-center justify-center"
-        style={{ width: 'calc(100% - 20px)', height: 'calc(100% - 20px)', overflowX: 'auto', overflowY: 'auto' }}
+        // touch-action is only honored up to the nearest scroll container, so this scroller needs it too
+        style={{ width: 'calc(100% - 20px)', height: 'calc(100% - 20px)', overflowX: 'auto', overflowY: 'auto', touchAction: 'none' }}
       >
         <div
           style={{

@@ -114,6 +114,8 @@ interface CompositorStore extends AppState {
   startDraggingLayer: (layerId: string, startX: number, startY: number) => void;
   updateDragPosition: (currentX: number, currentY: number) => void;
   stopDraggingLayer: () => void;
+  /** End a drag without moving anything (e.g. a second finger turned it into a pinch). */
+  cancelDraggingLayer: () => void;
 
   // History operations
   pushHistory: () => void;
@@ -645,6 +647,18 @@ const useCompositorStore = create<CompositorStore>()(
 
           return newState;
         });
+      },
+
+      cancelDraggingLayer: () => {
+        set((state) => ({
+          ui: {
+            ...state.ui,
+            isDraggingLayer: false,
+            dragLayerId: null,
+            dragOffsetX: 0,
+            dragOffsetY: 0,
+          },
+        }));
       },
 
       // History operations
