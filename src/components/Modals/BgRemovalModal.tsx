@@ -963,8 +963,12 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     const rect = container.getBoundingClientRect();
     const q = { x: p.x - rect.left, y: p.y - rect.top };
     const touch = pointerType !== 'mouse';
+    // Nodes and handles win outright only when pressed squarely (core radius). Otherwise a
+    // nearby segment wins, so bending an edge doesn't need pixel-perfect aim even on short
+    // segments; a node is still picked up within its full radius when no segment is near.
     const nodeRadius = touch ? 22 : 9;
-    const segmentRadius = touch ? 16 : 7;
+    const nodeCoreRadius = touch ? 12 : 6;
+    const segmentRadius = touch ? 28 : 12;
     const best: { d: number; hit: PenHit } = { d: Infinity, hit: { kind: 'none' } };
     if (penTool === 'draw') {
       const drawing = pathsRef.current.find((path) => path.id === drawingPathId && !path.closed);
@@ -979,38 +983,41 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
       return best.hit;
     }
     const list = pathsRef.current;
-    const consider = (d: number, radius: number, hit: PenHit) => {
-      if (d <= radius && d < best.d) {
-        best.d = d;
-        best.hit = hit;
-      }
-    };
+    // Every node/handle candidate with its distance, nearest first
+    const points: { d: number; hit: PenHit }[] = [];
     for (const { path, index } of showPenNodes ? handleSegments(list) : []) {
       const a = path.nodes[index];
       const b = path.nodes[segmentEnd(path, index)];
       if (a.hout) {
         const s = toScreenLive({ x: a.x + a.hout.x, y: a.y + a.hout.y });
-        consider(Math.hypot(s.x - q.x, s.y - q.y), nodeRadius, { kind: 'handle', nodeId: a.id, which: 'hout' });
+        points.push({ d: Math.hypot(s.x - q.x, s.y - q.y), hit: { kind: 'handle', nodeId: a.id, which: 'hout' } });
       }
       if (b.hin) {
         const s = toScreenLive({ x: b.x + b.hin.x, y: b.y + b.hin.y });
-        consider(Math.hypot(s.x - q.x, s.y - q.y), nodeRadius, { kind: 'handle', nodeId: b.id, which: 'hin' });
+        points.push({ d: Math.hypot(s.x - q.x, s.y - q.y), hit: { kind: 'handle', nodeId: b.id, which: 'hin' } });
       }
     }
-    if (best.hit.kind !== 'none') return best.hit;
     for (const path of showPenNodes ? list : []) {
       for (const n of path.nodes) {
         const s = toScreenLive(n);
-        consider(Math.hypot(s.x - q.x, s.y - q.y), nodeRadius, { kind: 'node', pathId: path.id, nodeId: n.id });
+        points.push({ d: Math.hypot(s.x - q.x, s.y - q.y), hit: { kind: 'node', pathId: path.id, nodeId: n.id } });
+      }
+    }
+    // Handles before nodes on ties (a handle can sit on its node)
+    points.sort((a, b) => a.d - b.d || (a.hit.kind === 'handle' ? -1 : 1));
+    const nearestPoint = points[0];
+    if (nearestPoint && nearestPoint.d <= nodeCoreRadius) return nearestPoint.hit;
+    for (const path of showPenLines ? list : []) {
+      for (let i = 0; i < segmentCount(path); i++) {
+        const near = nearestOnSegment(path, i, q, toScreenLive, 64);
+        if (near.dist <= segmentRadius && near.dist < best.d) {
+          best.d = near.dist;
+          best.hit = { kind: 'segment', pathId: path.id, index: i, t: near.t };
+        }
       }
     }
     if (best.hit.kind !== 'none') return best.hit;
-    for (const path of showPenLines ? list : []) {
-      for (let i = 0; i < segmentCount(path); i++) {
-        const near = nearestOnSegment(path, i, q, toScreenLive);
-        consider(near.dist, segmentRadius, { kind: 'segment', pathId: path.id, index: i, t: near.t });
-      }
-    }
+    if (nearestPoint && nearestPoint.d <= nodeRadius) return nearestPoint.hit;
     return best.hit;
   };
 
@@ -1548,116 +1555,151 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   // ─── Pen controls ─────────────────────────────────────────────────────
   const canClosePath = !!drawingPath && drawingPath.nodes.length >= 3;
   const penControls = (size: 'sm' | 'lg') => {
-    const control = `inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-2 font-medium transition-colors focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400 ${
-      size === 'lg' ? 'min-h-9 text-sm' : 'min-h-10 text-xs'
-    }`;
-    const segment = `${control} text-slate-300 hover:bg-slate-800 aria-pressed:bg-slate-700 aria-pressed:text-white aria-pressed:shadow-[inset_0_-2px_0_#38bdf8]`;
-    const group = 'inline-flex max-w-full rounded border border-slate-600 bg-slate-950 divide-x divide-slate-700';
-    const action = `${control} rounded border border-slate-600 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed`;
+    // Same visual language as the Text and Shape modals: captioned sections,
+    // equal-width option grids, solid blue for the chosen option.
+    const phone = size === 'lg';
+    const caption = 'text-xs font-semibold text-gray-400 uppercase';
+    const option = (selected: boolean) =>
+      `flex items-center justify-center gap-1.5 rounded font-medium transition-colors ${
+        phone ? 'h-9 text-sm' : 'py-1.5 text-xs'
+      } ${selected ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}`;
+    const textAction = 'text-[11px] text-blue-400 hover:text-blue-300 disabled:text-gray-600 disabled:cursor-not-allowed';
+    const section = (label: string, ariaLabel: string, children: React.ReactNode) => (
+      <div className="space-y-1.5 min-w-0">
+        <div className={caption}>{label}</div>
+        <div className="grid grid-cols-2 gap-1" role="group" aria-label={ariaLabel}>{children}</div>
+      </div>
+    );
+    const hint = penTool === 'draw'
+      ? `${phone ? 'Tap' : 'Click'} to place nodes; ${phone ? 'tap' : 'click'} the first node to close the path.`
+      : `Drag nodes or ${phone ? 'drag a box' : 'Shift-click / drag a box'} to select several. Drag a segment to bend it; ${phone ? 'double-tap' : 'double-click'} to straighten.`;
     return (
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-1.5 rounded border border-slate-700 bg-slate-900 p-1.5">
-          <div className={group} role="group" aria-label="Pen tool">
-            {(['draw', 'edit'] as const).map((tool) => (
+      <div className="space-y-3">
+        <div className={`grid gap-x-4 gap-y-3 ${phone ? 'grid-cols-2' : 'grid-cols-4'}`}>
+          {section('Tool', 'Pen tool', (['draw', 'edit'] as const).map((tool) => (
+            <button
+              key={tool}
+              data-pen-tool={tool}
+              onClick={() => setPenTool(tool)}
+              aria-pressed={penTool === tool}
+              className={option(penTool === tool)}
+            >
+              <PenIcon name={tool} />
+              {tool === 'draw' ? 'Draw' : 'Edit'}
+            </button>
+          )))}
+          {section('New paths', 'New paths', (['erase', 'keep'] as const).map((operation) => (
+            <button
+              key={operation}
+              onClick={() => setPenMode(operation)}
+              aria-pressed={penMode === operation}
+              aria-label={operation === 'keep' ? 'Keep inside' : 'Erase inside'}
+              title={operation === 'keep' ? 'New paths keep what is inside and remove the rest' : 'New paths erase what is inside'}
+              className={option(penMode === operation)}
+            >
+              <PenIcon name={operation} />
+              {operation === 'keep' ? 'Keep' : 'Erase'}
+            </button>
+          )))}
+          {section('Show', 'Show on preview', (
+            <>
               <button
-                key={tool}
-                data-pen-tool={tool}
-                onClick={() => setPenTool(tool)}
-                aria-pressed={penTool === tool}
-                className={segment}
+                id="btn-pen-show-nodes"
+                onClick={() => setShowPenNodes((v) => !v)}
+                aria-pressed={showPenNodes}
+                title="Show or hide every node and handle (hidden ones can't be grabbed)"
+                className={option(showPenNodes)}
               >
-                <PenIcon name={tool} />
-                {tool === 'draw' ? 'Draw' : 'Edit'}
+                <PenIcon name="nodes" />
+                Nodes
               </button>
-            ))}
-          </div>
-          <div className={group} role="group" aria-label="New paths">
-            {(['keep', 'erase'] as const).map((operation) => {
-              const label = operation === 'keep' ? 'Keep' : 'Erase';
-              return (
-                <button
-                  key={operation}
-                  onClick={() => setPenMode(operation)}
-                  aria-pressed={penMode === operation}
-                  aria-label={`${label} inside`}
-                  className={segment}
-                  title={`${label} the area inside new paths`}
-                >
-                  <PenIcon name={operation} />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-          <div className={group} role="group" aria-label="Show on preview">
-            <button
-              id="btn-pen-show-nodes"
-              onClick={() => setShowPenNodes((v) => !v)}
-              aria-pressed={showPenNodes}
-              className={segment}
-              title="Show or hide every node and handle (hidden ones can't be grabbed)"
-            >
-              <PenIcon name="nodes" />
-              Nodes
-            </button>
-            <button
-              id="btn-pen-show-lines"
-              onClick={() => setShowPenLines((v) => !v)}
-              aria-pressed={showPenLines}
-              className={segment}
-              title="Show or hide every path line and its tint (hidden ones can't be grabbed)"
-            >
-              <PenIcon name="lines" />
-              Lines
-            </button>
-          </div>
-          <label className={`flex items-center gap-1.5 ${size === 'lg' ? 'text-sm' : 'text-xs'} text-gray-300 cursor-pointer whitespace-nowrap`} title="Smooth path edges. Off keeps every pixel fully kept or removed.">
-            <input
-              id="input-pen-antialias"
-              type="checkbox"
-              checked={penAntiAlias}
-              onChange={(e) => changePenAntiAlias(e.target.checked)}
-              className="w-4 h-4 rounded bg-gray-700 border-gray-600 accent-blue-500"
-            />
-            Anti-alias
-          </label>
-          <button onClick={() => drawingPath && closePath(drawingPath.id)} disabled={!canClosePath} className={action}>
-            <PenIcon name="close" />
-            Close path
-          </button>
-          <button onClick={deleteSelectedNodes} disabled={selectedNodes.size === 0} className={action}>
-            <PenIcon name="delete" />
-            Delete {selectedNodes.size > 1 ? `${selectedNodes.size} nodes` : 'node'}
-          </button>
+              <button
+                id="btn-pen-show-lines"
+                onClick={() => setShowPenLines((v) => !v)}
+                aria-pressed={showPenLines}
+                title="Show or hide every path line and its tint (hidden ones can't be grabbed)"
+                className={option(showPenLines)}
+              >
+                <PenIcon name="lines" />
+                Lines
+              </button>
+            </>
+          ))}
+          {section('Edges', 'Path edges', (
+            <>
+              <button
+                id="btn-pen-edges-crisp"
+                onClick={() => penAntiAlias && changePenAntiAlias(false)}
+                aria-pressed={!penAntiAlias}
+                title="Every pixel is fully kept or fully removed (best for pixel art)"
+                className={option(!penAntiAlias)}
+              >
+                Crisp
+              </button>
+              <button
+                id="btn-pen-edges-smooth"
+                onClick={() => !penAntiAlias && changePenAntiAlias(true)}
+                aria-pressed={penAntiAlias}
+                title="Anti-aliased edges"
+                className={option(penAntiAlias)}
+              >
+                Smooth
+              </button>
+            </>
+          ))}
         </div>
+
+        <p className="text-[11px] text-gray-500">{hint}</p>
+
         {paths.length > 0 && (
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5" data-region="pen-paths">
-            {paths.map((path, i) => (
-              <div key={path.id} className={`flex items-center flex-shrink-0 rounded border border-gray-600 bg-gray-800 ${size === 'lg' ? 'text-sm' : 'text-xs'}`}>
-                <button
-                  onClick={() => setSelectedNodes(new Set(path.nodes.map((n) => n.id)))}
-                  className={`pl-2 pr-1.5 ${size === 'lg' ? 'h-9' : 'py-1'} text-gray-200`}
-                  title="Select every node of this path"
-                >
-                  Path {i + 1}{path.closed ? '' : ' (open)'}
-                </button>
-                <button
-                  onClick={() => togglePathMode(path.id)}
-                  className={`px-1.5 py-0.5 rounded font-semibold ${size === 'lg' ? 'text-xs' : 'text-[11px]'} ${path.mode === 'keep' ? 'bg-green-700 text-green-100' : 'bg-red-700 text-red-100'}`}
-                  title="Switch between keeping and erasing the inside"
-                >
-                  {path.mode === 'keep' ? 'Keep' : 'Erase'}
-                </button>
-                <button
-                  onClick={() => deletePath(path.id)}
-                  className={`${size === 'lg' ? 'px-2.5 h-9' : 'px-1.5 py-1'} text-gray-400 hover:text-red-400`}
-                  aria-label={`Delete path ${i + 1}`}
-                  title="Delete path"
-                >
-                  <PenIcon name="delete" />
-                </button>
-              </div>
-            ))}
+          <div className="space-y-1.5 border-t border-gray-700 pt-3">
+            <div className="flex items-center gap-3">
+              <span className={`${caption} flex-1`}>Paths</span>
+              <button onClick={() => drawingPath && closePath(drawingPath.id)} disabled={!canClosePath} className={textAction}>
+                Close path
+              </button>
+              <button onClick={deleteSelectedNodes} disabled={selectedNodes.size === 0} className={textAction}>
+                Delete {selectedNodes.size > 1 ? `${selectedNodes.size} nodes` : 'node'}
+              </button>
+            </div>
+            <div className={`grid gap-1 ${phone ? 'grid-cols-1 max-h-[5.25rem] overflow-y-auto' : 'grid-cols-2 max-h-[4.25rem] overflow-y-auto'}`} data-region="pen-paths">
+              {paths.map((path, i) => {
+                const isSelected = path.nodes.some((n) => selectedNodes.has(n.id));
+                return (
+                  <div
+                    key={path.id}
+                    className={`flex items-center gap-2 rounded px-2 ${phone ? 'h-10' : 'h-8'} ${
+                      isSelected ? 'bg-gray-700 ring-1 ring-blue-500' : 'bg-gray-800'
+                    }`}
+                  >
+                    <button
+                      onClick={() => setSelectedNodes(new Set(path.nodes.map((n) => n.id)))}
+                      className="flex-1 min-w-0 text-left text-xs text-gray-200 truncate"
+                      title="Select every node of this path"
+                    >
+                      Path {i + 1}
+                      <span className="text-gray-500"> · {path.nodes.length} nodes{path.closed ? '' : ' · open'}</span>
+                    </button>
+                    <button
+                      onClick={() => togglePathMode(path.id)}
+                      className="flex items-center gap-1.5 rounded border border-gray-600 bg-gray-700 px-2 py-0.5 text-[11px] text-gray-200 hover:bg-gray-600"
+                      title="Switch between keeping and erasing the inside"
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${path.mode === 'keep' ? 'bg-green-400' : 'bg-red-400'}`} />
+                      {path.mode === 'keep' ? 'Keep' : 'Erase'}
+                    </button>
+                    <button
+                      onClick={() => deletePath(path.id)}
+                      className="text-gray-500 hover:text-red-400"
+                      aria-label={`Delete path ${i + 1}`}
+                      title="Delete path"
+                    >
+                      <PenIcon name="delete" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -2057,14 +2099,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
           )}
 
           {mode === 'pen' && (
-            <div className="space-y-2">
-              <p className="text-xs text-gray-400">
-                Draw: click to place nodes, then click the first node (or Close path) to finish. Edit: drag nodes
-                (Shift-click or drag a box to select several), drag a segment to bend it and its two handles to
-                fine-tune, double-click a segment to straighten it. Paths apply when you switch tools or Apply.
-              </p>
-              {penControls('sm')}
-            </div>
+            penControls('sm')
           )}
 
           {mode === 'brush' && (
