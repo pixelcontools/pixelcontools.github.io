@@ -13,12 +13,15 @@
 - Configurable export border width (1–100px) with slider and number input in Canvas Settings. Previously hardcoded to 1px.
 
 ### Fixed
+- The Background Removal lasso outline stays 1 px wide at any zoom.
+- Pixelator preview controls wrap on narrow screens so the buttons stay reachable.
 - AI background removal works again: the production bundle shipped an unresolvable `import("onnxruntime-web")`, and Safari builds without `OffscreenCanvas.convertToBlob` failed at the last step.
 - Fit to screen and zooming out (buttons, wheel, keys, pinch) can go below 25%, so large images open whole instead of cropped.
 - Background Removal: a failed AI run no longer leaves an undo step; Click Remove started on transparent pixels no longer spreads into opaque pixels of the same hidden color; Restore brings back the original alpha; the −/+ buttons zoom around the view center.
 - PNG export now excludes temporary on-canvas preview layers (text/shape/flip-rotate editors), so an open editor preview can no longer leak into the exported image.
 
 ### Improved
+- New pen paths default to Erase. The pen toolbar uses labeled SVG controls for drawing, editing, and managing paths.
 - Background Removal keeps one decoded copy of the image and stores undo steps as mask snapshots (capped at 30) instead of a full PNG per step; Click Remove is about twice as fast.
 - The first-visit demo image is 1024×700 instead of 4096×2799.
 - `npm run lint` passes.

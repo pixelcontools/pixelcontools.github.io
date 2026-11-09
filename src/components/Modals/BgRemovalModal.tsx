@@ -39,6 +39,32 @@ import {
 
 type Mode = 'ai' | 'click' | 'brush' | 'lasso' | 'pen';
 
+const PEN_ICONS = {
+  draw: 'm4 20 3-9 9-7 4 4-7 9-9 3Zm0 0 6-6m6-10 2-2 4 4-2 2m-8 4a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8Z',
+  edit: 'M8 3h12v18H5V3h3ZM3 7h4m-4 5h4m-4 5h4m3-9h6m-6 4h6m-6 4h4',
+  keep: 'M4 4h16v16H4z m4 8 3 3 5-6',
+  erase: 'm4 14 9-10 7 6-9 10H9Zm5-5 7 6m-5 5h9',
+  nodes: 'M8 16h8M8 8l8 8M4 4h4v4H4z M4 14h4v4H4z M16 14h4v4h-4z',
+  lines: 'M4 18h4l4-12h4l4 12',
+  close: 'M5 5h14v14H5z M9 12l2 2 4-4',
+  delete: 'M4 7h16m-10 0V4h4v3m-8 0 1 13h10l1-13m-8 4v5m4-5v5',
+};
+
+const PenIcon = ({ name }: { name: keyof typeof PEN_ICONS }) => (
+  <svg
+    aria-hidden="true"
+    className="h-4 w-4 shrink-0"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.6}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d={PEN_ICONS[name]} />
+  </svg>
+);
+
 /** Desktop tab order and labels. */
 const DESKTOP_MODES: { key: Mode; label: string }[] = [
   { key: 'click', label: 'Click Remove' },
@@ -206,7 +232,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   // Refs
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
+  const lassoOutlineRef = useRef<SVGPathElement>(null);
   const hasInitialFitRef = useRef(false);
   const brushCursorRef = useRef<HTMLDivElement>(null);
 
@@ -223,7 +249,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const [selectedNodes, setSelectedNodes] = useState<ReadonlySet<string>>(() => new Set());
   const [activeSeg, setActiveSeg] = useState<{ pathId: string; index: number } | null>(null);
   const [penTool, setPenTool] = useState<'draw' | 'edit'>('draw');
-  const [penMode, setPenMode] = useState<PenPathMode>('keep');
+  const [penMode, setPenMode] = useState<PenPathMode>('erase');
   const [penAntiAlias, setPenAntiAlias] = useState(false);
   const penAntiAliasRef = useRef(penAntiAlias);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
@@ -781,39 +807,13 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   }, [mode]);
 
   // ─── Lasso ────────────────────────────────────────────────────────────
-  const clearLassoOverlay = () => {
-    const overlay = overlayCanvasRef.current;
-    if (overlay) {
-      const ctx = overlay.getContext('2d');
-      if (ctx) ctx.clearRect(0, 0, overlay.width, overlay.height);
-    }
-  };
+  const clearLassoOverlay = () => lassoOutlineRef.current?.removeAttribute('d');
 
   const drawLassoOverlay = () => {
-    const overlay = overlayCanvasRef.current;
-    const cvs = canvasRef.current;
-    if (!overlay || !cvs) return;
-    overlay.width = cvs.width;
-    overlay.height = cvs.height;
-    const ctx = overlay.getContext('2d')!;
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
-    const pts = lassoPointsRef.current;
-    if (pts.length < 2) return;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) {
-      ctx.lineTo(pts[i].x, pts[i].y);
-    }
-    // Draw closing line back to start
-    ctx.lineTo(pts[0].x, pts[0].y);
-    // Fill with semi-transparent overlay
-    ctx.fillStyle = lassoMode === 'erase' ? 'rgba(255, 0, 0, 0.15)' : 'rgba(0, 255, 0, 0.15)';
-    ctx.fill();
-    // Stroke the path; keep it about 2 screen pixels wide at any zoom
-    ctx.strokeStyle = lassoMode === 'erase' ? 'rgba(255, 80, 80, 0.9)' : 'rgba(80, 255, 80, 0.9)';
-    ctx.lineWidth = Math.max(1, 2 / viewRef.current.zoom);
-    ctx.setLineDash([6 / viewRef.current.zoom, 4 / viewRef.current.zoom]);
-    ctx.stroke();
+    const points = lassoPointsRef.current;
+    if (points.length < 2) return;
+    const coordinates = points.map(({ x, y }) => `${x},${y}`).join(' ');
+    lassoOutlineRef.current?.setAttribute('d', `M ${coordinates} Z`);
   };
 
   const finishLasso = () => {
@@ -1294,6 +1294,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
       }
       if (mode === 'lasso') {
         e.preventDefault();
+        clearLassoOverlay();
         lassoPointsRef.current = [pt];
         gestureRef.current = { kind: 'lasso' };
         return;
@@ -1522,58 +1523,66 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   // ─── Pen controls ─────────────────────────────────────────────────────
   const canClosePath = !!drawingPath && drawingPath.nodes.length >= 3;
   const penControls = (size: 'sm' | 'lg') => {
-    const btn = size === 'lg' ? 'px-3 h-9 text-sm' : 'px-2.5 py-1.5 text-xs';
-    const seg = (active: boolean, tone: 'blue' | 'green' | 'red' = 'blue') =>
-      `${btn} font-medium transition-colors ${
-        active
-          ? tone === 'green' ? 'bg-green-600 text-white' : tone === 'red' ? 'bg-red-600 text-white' : 'bg-blue-600 text-white'
-          : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-      }`;
-    const action = `${btn} font-medium text-gray-200 bg-gray-700 rounded hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap`;
+    const control = `inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-2 font-medium transition-colors focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400 ${
+      size === 'lg' ? 'min-h-9 text-sm' : 'min-h-10 text-xs'
+    }`;
+    const segment = `${control} text-slate-300 hover:bg-slate-800 aria-pressed:bg-slate-700 aria-pressed:text-white aria-pressed:shadow-[inset_0_-2px_0_#38bdf8]`;
+    const group = 'inline-flex max-w-full rounded border border-slate-600 bg-slate-950 divide-x divide-slate-700';
+    const action = `${control} rounded border border-slate-600 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed`;
     return (
       <div className="space-y-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex rounded overflow-hidden border border-gray-600" role="group" aria-label="Pen tool">
-            <button data-pen-tool="draw" onClick={() => setPenTool('draw')} aria-pressed={penTool === 'draw'} className={seg(penTool === 'draw')}>Draw</button>
-            <button data-pen-tool="edit" onClick={() => setPenTool('edit')} aria-pressed={penTool === 'edit'} className={seg(penTool === 'edit')}>Edit</button>
+        <div className="flex flex-wrap items-center gap-1.5 rounded border border-slate-700 bg-slate-900 p-1.5">
+          <div className={group} role="group" aria-label="Pen tool">
+            {(['draw', 'edit'] as const).map((tool) => (
+              <button
+                key={tool}
+                data-pen-tool={tool}
+                onClick={() => setPenTool(tool)}
+                aria-pressed={penTool === tool}
+                className={segment}
+              >
+                <PenIcon name={tool} />
+                {tool === 'draw' ? 'Draw' : 'Edit'}
+              </button>
+            ))}
           </div>
-          <div className="flex rounded overflow-hidden border border-gray-600" role="group" aria-label="New paths">
-            <button
-              onClick={() => setPenMode('keep')}
-              aria-pressed={penMode === 'keep'}
-              aria-label="Keep inside"
-              className={seg(penMode === 'keep', 'green')}
-              title="New paths keep what's inside them and remove the rest"
-            >
-              {size === 'lg' ? 'Keep' : 'Keep inside'}
-            </button>
-            <button
-              onClick={() => setPenMode('erase')}
-              aria-pressed={penMode === 'erase'}
-              aria-label="Erase inside"
-              className={seg(penMode === 'erase', 'red')}
-              title="New paths erase what's inside them"
-            >
-              {size === 'lg' ? 'Erase' : 'Erase inside'}
-            </button>
+          <div className={group} role="group" aria-label="New paths">
+            {(['keep', 'erase'] as const).map((operation) => {
+              const label = operation === 'keep' ? 'Keep' : 'Erase';
+              return (
+                <button
+                  key={operation}
+                  onClick={() => setPenMode(operation)}
+                  aria-pressed={penMode === operation}
+                  aria-label={`${label} inside`}
+                  className={segment}
+                  title={`${label} the area inside new paths`}
+                >
+                  <PenIcon name={operation} />
+                  {label}
+                </button>
+              );
+            })}
           </div>
-          <div className="flex rounded overflow-hidden border border-gray-600" role="group" aria-label="Show on preview">
+          <div className={group} role="group" aria-label="Show on preview">
             <button
               id="btn-pen-show-nodes"
               onClick={() => setShowPenNodes((v) => !v)}
               aria-pressed={showPenNodes}
-              className={seg(showPenNodes)}
+              className={segment}
               title="Show or hide every node and handle (hidden ones can't be grabbed)"
             >
+              <PenIcon name="nodes" />
               Nodes
             </button>
             <button
               id="btn-pen-show-lines"
               onClick={() => setShowPenLines((v) => !v)}
               aria-pressed={showPenLines}
-              className={seg(showPenLines)}
+              className={segment}
               title="Show or hide every path line and its tint (hidden ones can't be grabbed)"
             >
+              <PenIcon name="lines" />
               Lines
             </button>
           </div>
@@ -1588,9 +1597,11 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
             Anti-alias
           </label>
           <button onClick={() => drawingPath && closePath(drawingPath.id)} disabled={!canClosePath} className={action}>
+            <PenIcon name="close" />
             Close path
           </button>
           <button onClick={deleteSelectedNodes} disabled={selectedNodes.size === 0} className={action}>
+            <PenIcon name="delete" />
             Delete {selectedNodes.size > 1 ? `${selectedNodes.size} nodes` : 'node'}
           </button>
         </div>
@@ -1618,9 +1629,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
                   aria-label={`Delete path ${i + 1}`}
                   title="Delete path"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
+                  <PenIcon name="delete" />
                 </button>
               </div>
             ))}
@@ -1685,20 +1694,28 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
             ref={canvasRef}
             style={{ display: 'block', imageRendering: zoom > 2 ? 'pixelated' : 'auto' }}
           />
-          {/* Lasso overlay canvas — sits on top of main canvas */}
-          <canvas
-            ref={overlayCanvasRef}
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              height: '100%',
-              pointerEvents: 'none',
-              imageRendering: zoom > 2 ? 'pixelated' : 'auto',
-            }}
-          />
         </div>
+        {mode === 'lasso' && imgDim && (
+          <svg
+            aria-hidden="true"
+            data-region="lasso-overlay"
+            className="absolute pointer-events-none overflow-hidden"
+            style={{ left: pan.x, top: pan.y }}
+            width={imgDim.w * zoom}
+            height={imgDim.h * zoom}
+            viewBox={`0 0 ${imgDim.w} ${imgDim.h}`}
+          >
+            <path
+              ref={lassoOutlineRef}
+              fill={lassoMode === 'erase' ? 'rgba(255, 0, 0, 0.15)' : 'rgba(0, 255, 0, 0.15)'}
+              stroke={lassoMode === 'erase' ? '#f87171' : '#4ade80'}
+              strokeWidth={1}
+              strokeDasharray="6 4"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+        )}
         {/* Brush size ring — positioned via ref, no React re-renders */}
         <div
           ref={brushCursorRef}

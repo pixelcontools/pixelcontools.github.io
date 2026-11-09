@@ -2116,8 +2116,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
         {/* Right: Preview */}
         <div className="flex-1 bg-gray-900 relative overflow-hidden flex flex-col">
           {/* Zoom Controls */}
-          <div className="flex items-center justify-between px-4 py-3 bg-gray-800/50 border-b border-gray-700 flex-shrink-0">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 bg-gray-800/50 border-b border-gray-700 shrink-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <span className="text-xs text-gray-400">Preview</span>
               <label className="flex items-center gap-1 cursor-pointer">
                 <input
@@ -2155,7 +2155,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                 </button>
               </div>
             </div>
-            <div className="flex space-x-2 items-center">
+            <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
               <button onClick={handleZoomOut} className="bg-gray-700 p-1 rounded hover:bg-gray-600 text-sm font-bold" title="Zoom out">−</button>
               <span className="bg-gray-700 px-2 py-1 rounded text-sm font-mono min-w-[50px] text-center">{Math.round(zoom * 100)}%</span>
               <button onClick={handleZoomIn} className="bg-gray-700 p-1 rounded hover:bg-gray-600 text-sm font-bold" title="Zoom in">+</button>
@@ -2167,8 +2167,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
           </div>
 
           {isProcessing && (
-            <div className="absolute top-14 right-4 z-20 pointer-events-none">
-              <div className="bg-gray-900/90 border border-gray-700 text-gray-200 text-xs px-3 py-1.5 rounded shadow-lg flex items-center gap-2">
+            <div className="relative z-20 pointer-events-none">
+              <div className="absolute top-2 right-4 bg-gray-900/90 border border-gray-700 text-gray-200 text-xs px-3 py-1.5 rounded shadow-lg flex items-center gap-2 whitespace-nowrap">
                 <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
                 Generating...
               </div>
@@ -2177,7 +2177,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
 
           <div
             ref={previewContainerRef}
-            className="flex-1 overflow-auto bg-gray-900"
+            className="relative flex-1 overflow-auto bg-gray-900"
             onMouseDown={handlePreviewMouseDown}
             onAuxClick={(e) => { if (e.button === 1) e.preventDefault(); }}
             onContextMenu={(e) => e.preventDefault()}
@@ -2321,7 +2321,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                 </div>
               </div>
             ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-gray-500">
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center text-gray-500">
                 Click Execute to generate preview
               </div>
             )}

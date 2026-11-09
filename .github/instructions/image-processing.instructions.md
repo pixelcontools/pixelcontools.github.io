@@ -65,6 +65,7 @@ See `.github/decisions/0003-bg-removal-alpha-mask.md`.
   never modified. Soft mode: min(original, AI).
 - Flood fills (`floodFill`) compare R, G, B **and** alpha.
 - Restore (brush, lasso) restores the original alpha, not 255.
+- The lasso preview uses an SVG with a non-scaling 1 px stroke. The selection stays in image coordinates for mask rasterization.
 - Pen tool (`utils/penPath.ts`): closed bezier paths, each Keep-inside or Erase-inside. While
   paths exist the mask is derived from `penBaseRef` + paths; leaving the pen tool bakes them.
   Anti-alias off thresholds path coverage at 50%.
