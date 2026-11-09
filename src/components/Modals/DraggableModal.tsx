@@ -12,6 +12,8 @@ interface DraggableModalProps {
   initialPosition?: { x: number; y: number };
   noPadding?: boolean;
   modalId?: string;
+  /** Extra buttons shown in the header, left of the close button (e.g. Apply on phones). */
+  headerActions?: React.ReactNode;
 }
 
 const DraggableModal: React.FC<DraggableModalProps> = ({
@@ -22,6 +24,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
   initialPosition = { x: 100, y: 100 },
   noPadding = false,
   modalId,
+  headerActions,
 }) => {
   const [position, setPosition] = useState(initialPosition);
   const [isDragging, setIsDragging] = useState(false);
@@ -206,6 +209,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
       dragStartRef={dragStartRef}
       isResizing={isResizing}
       handleResizeMouseDown={handleResizeMouseDown}
+      headerActions={headerActions}
     >
       {typeof children === 'function' ? children(size) : children}
     </MobileOrDraggable>
@@ -230,10 +234,11 @@ const MobileOrDraggable: React.FC<{
   dragStartRef: React.MutableRefObject<{ x: number; y: number } | null>;
   isResizing: boolean;
   handleResizeMouseDown: (direction: ResizeDirection) => (e: React.MouseEvent) => void;
+  headerActions?: React.ReactNode;
   children: React.ReactNode;
 }> = ({
   modalId, title, onClose, position, size, noPadding,
-  setIsDragging, dragStartRef, handleResizeMouseDown, children,
+  setIsDragging, dragStartRef, handleResizeMouseDown, headerActions, children,
 }) => {
   const isPortrait = usePortraitMode();
 
@@ -255,7 +260,8 @@ const MobileOrDraggable: React.FC<{
         >
           {/* Header — not draggable */}
           <div className="flex items-center justify-between px-3 py-2 bg-canvas-bg border-b border-border select-none flex-shrink-0">
-            <h3 className="text-sm font-semibold text-gray-200">{title}</h3>
+            <h3 className="text-sm font-semibold text-gray-200 flex-1 min-w-0 truncate">{title}</h3>
+            {headerActions}
             <button
               id={modalId ? `${modalId}-close` : undefined}
               onClick={onClose}
@@ -305,6 +311,11 @@ const MobileOrDraggable: React.FC<{
         }}
       >
         <h3 className="text-sm font-semibold text-gray-200">{title}</h3>
+        {headerActions && (
+          <div className="ml-auto mr-2 flex items-center gap-2" onMouseDown={(e) => e.stopPropagation()}>
+            {headerActions}
+          </div>
+        )}
         <button
           id={modalId ? `${modalId}-close` : undefined}
           onClick={onClose}

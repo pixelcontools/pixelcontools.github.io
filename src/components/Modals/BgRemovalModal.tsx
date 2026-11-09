@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import DraggableModal from './DraggableModal';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { GesturePoint, usePointerGestures } from '../../hooks/usePointerGestures';
 import {
   Rect,
   alphaOf,
@@ -20,6 +22,22 @@ import {
 
 type Mode = 'ai' | 'click' | 'brush' | 'lasso';
 
+/** Desktop tab order and labels. */
+const DESKTOP_MODES: { key: Mode; label: string }[] = [
+  { key: 'click', label: 'Click Remove' },
+  { key: 'lasso', label: 'Lasso' },
+  { key: 'brush', label: 'Brush Refine' },
+  { key: 'ai', label: 'AI Auto' },
+];
+
+/** Phone segment order and labels. */
+const MOBILE_MODES: { key: Mode; label: string }[] = [
+  { key: 'ai', label: 'AI' },
+  { key: 'click', label: 'Tap' },
+  { key: 'lasso', label: 'Lasso' },
+  { key: 'brush', label: 'Brush' },
+];
+
 interface BgRemovalModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -30,6 +48,11 @@ interface BgRemovalModalProps {
 const MAX_UNDO_STEPS = 30;
 /** Byte budget for undo snapshots, so a large photo can't exhaust a phone's memory. */
 const MAX_UNDO_BYTES = 160 * 1024 * 1024;
+
+/** Preview zoom range (1 = actual size). */
+const PREVIEW_MIN_ZOOM = 0.02;
+const PREVIEW_MAX_ZOOM = 40;
+const clampPreviewZoom = (z: number) => Math.min(PREVIEW_MAX_ZOOM, Math.max(PREVIEW_MIN_ZOOM, z));
 
 /**
  * One undo step: what an edit overwrote. Applying a step restores it and
@@ -44,6 +67,13 @@ interface HistoryEntry {
 }
 
 const entryBytes = (e: HistoryEntry) => (e.mask?.byteLength ?? 0) + (e.pixels?.byteLength ?? 0);
+
+/** What the pointer currently on the preview is doing. */
+type PreviewGesture =
+  | { kind: 'pan'; last: GesturePoint }
+  | { kind: 'brush'; last: { x: number; y: number } }
+  | { kind: 'lasso' }
+  | { kind: 'tap'; last: GesturePoint; moved: boolean };
 
 /** Load an HTMLImageElement from a data-url */
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -63,6 +93,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const updateLayer = useCompositorStore((state) => state.updateLayer);
   const layers = useCompositorStore((state) => state.project.layers);
   const cropCanvasToLayers = useCompositorStore((state) => state.cropCanvasToLayers);
+  const isMobile = useIsMobile();
 
   // Mode & processing state
   const [mode, setMode] = useState<Mode>('click');
@@ -102,27 +133,31 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   // Brush settings
   const [brushSize, setBrushSize] = useState(16);
   const [brushMode, setBrushMode] = useState<'erase' | 'restore'>('erase');
-  const [isBrushing, setIsBrushing] = useState(false);
   const strokeRef = useRef<{ snapshot: Uint8Array; dirty: Rect | null } | null>(null);
 
-  // Pan & zoom
+  // Pan & zoom. viewRef mirrors the state so gesture frames between renders see the latest values.
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const viewRef = useRef({ zoom: 1, pan: { x: 0, y: 0 } });
   const [isPanning, setIsPanning] = useState(false);
-  const panStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
+  const gestureRef = useRef<PreviewGesture | null>(null);
 
   // Refs
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
-  const lastBrushPosRef = useRef<{ x: number; y: number } | null>(null);
   const hasInitialFitRef = useRef(false);
   const brushCursorRef = useRef<HTMLDivElement>(null);
 
   // Lasso state
-  const [isLassoing, setIsLassoing] = useState(false);
   const lassoPointsRef = useRef<{ x: number; y: number }[]>([]);
   const [lassoMode, setLassoMode] = useState<'erase' | 'restore'>('erase');
+
+  const setView = useCallback((nextZoom: number, nextPan: { x: number; y: number }) => {
+    viewRef.current = { zoom: nextZoom, pan: nextPan };
+    setZoom(nextZoom);
+    setPan(nextPan);
+  }, []);
 
   // ─── Decode the layer when the modal opens ────────────────────────────
   useEffect(() => {
@@ -132,11 +167,12 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     setStatusText(null);
     setDownloadProgress(null);
     setMakeHeatmap(false);
-    setPan({ x: 0, y: 0 });
+    setView(viewRef.current.zoom, { x: 0, y: 0 });
     undoRef.current = [];
     redoRef.current = [];
     lastAiRef.current = null;
     strokeRef.current = null;
+    gestureRef.current = null;
     setCanUndo(false);
     setCanRedo(false);
     setHasChanges(false);
@@ -169,7 +205,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     return () => {
       cancelled = true;
     };
-  }, [isOpen, layer?.imageData]);
+  }, [isOpen, layer?.imageData, setView]);
 
   // Release the buffers when the modal closes
   useEffect(() => {
@@ -205,7 +241,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     cvs.width = imgDim.w;
     cvs.height = imgDim.h;
     renderPreview();
-  }, [imgDim, renderPreview]);
+  }, [imgDim, renderPreview, isMobile]);
 
   /** Apply/Reset are enabled when the mask or the colors differ from the original. */
   const refreshChanged = useCallback(() => {
@@ -289,49 +325,66 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     return () => window.removeEventListener('keydown', handler, true);
   }, [isOpen, handleUndo, handleRedo]);
 
-  // Hide brush cursor when leaving brush mode
-  useEffect(() => {
-    if (mode !== 'brush' && brushCursorRef.current) {
-      brushCursorRef.current.style.display = 'none';
-    }
-  }, [mode]);
-
-  // Fit zoom only on initial open (not on every edit)
-  useEffect(() => {
-    if (imgDim && containerRef.current && !hasInitialFitRef.current) {
-      const cw = containerRef.current.clientWidth;
-      const ch = containerRef.current.clientHeight;
-      if (cw > 0 && ch > 0) {
-        const fit = Math.max(0.05, Math.min(cw / imgDim.w, ch / imgDim.h) * 0.9);
-        setZoom(fit);
-        // Center the image in the container
-        setPan({
-          x: (cw - imgDim.w * fit) / 2,
-          y: (ch - imgDim.h * fit) / 2,
-        });
-        hasInitialFitRef.current = true;
-      }
-    }
-  }, [imgDim]);
-
+  // ─── View (pan & zoom) ────────────────────────────────────────────────
   const fitPreviewToScreen = useCallback(() => {
     const container = containerRef.current;
     if (!imgDim || !container) return;
     const containerWidth = container.clientWidth;
     const containerHeight = container.clientHeight;
     if (containerWidth <= 0 || containerHeight <= 0) return;
-    const fit = Math.max(0.05, Math.min(containerWidth / imgDim.w, containerHeight / imgDim.h) * 0.9);
-    setZoom(fit);
-    setPan({
+    const fit = clampPreviewZoom(Math.min(containerWidth / imgDim.w, containerHeight / imgDim.h) * 0.9);
+    setView(fit, {
       x: (containerWidth - imgDim.w * fit) / 2,
       y: (containerHeight - imgDim.h * fit) / 2,
     });
-  }, [imgDim]);
+  }, [imgDim, setView]);
+
+  // Fit zoom only on initial open (not on every edit)
+  useEffect(() => {
+    if (imgDim && containerRef.current && !hasInitialFitRef.current) {
+      if (containerRef.current.clientWidth > 0 && containerRef.current.clientHeight > 0) {
+        fitPreviewToScreen();
+        hasInitialFitRef.current = true;
+      }
+    }
+  }, [imgDim, fitPreviewToScreen]);
 
   const resetPreviewZoom = useCallback(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  }, []);
+    setView(1, { x: 0, y: 0 });
+  }, [setView]);
+
+  /** Zoom by `factor`, keeping the container point (cx, cy) fixed (default: the view center). */
+  const zoomAround = useCallback((factor: number, cx?: number, cy?: number) => {
+    const container = containerRef.current;
+    if (!container) return;
+    const { zoom: z0, pan: p0 } = viewRef.current;
+    const z1 = clampPreviewZoom(z0 * factor);
+    const ax = cx ?? container.clientWidth / 2;
+    const ay = cy ?? container.clientHeight / 2;
+    setView(z1, { x: ax - (ax - p0.x) * (z1 / z0), y: ay - (ay - p0.y) * (z1 / z0) });
+  }, [setView]);
+
+  const panBy = (dx: number, dy: number) => {
+    const { zoom: z, pan: p } = viewRef.current;
+    setView(z, { x: p.x + dx, y: p.y + dy });
+  };
+
+  const handleWheel = (e: React.WheelEvent) => {
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    // Zoom around the point under the cursor
+    zoomAround(e.deltaY > 0 ? 1 / 1.12 : 1.12, e.clientX - rect.left, e.clientY - rect.top);
+  };
+
+  /** Image-space point under a client point. */
+  const toImage = (p: GesturePoint): { x: number; y: number } | null => {
+    const container = containerRef.current;
+    if (!container) return null;
+    const rect = container.getBoundingClientRect();
+    const { zoom: z, pan: off } = viewRef.current;
+    return { x: (p.x - rect.left - off.x) / z, y: (p.y - rect.top - off.y) / z };
+  };
 
   // ─── AI Auto-Remove ───────────────────────────────────────────────────
   const handleAiRemove = async () => {
@@ -477,23 +530,18 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     }
   };
 
-  // ─── Click-to-Remove handler ──────────────────────────────────────────
-  const handleCanvasClick = async (e: React.MouseEvent<HTMLCanvasElement>) => {
+  // ─── Click-to-Remove ──────────────────────────────────────────────────
+  const removeRegionAt = async (pt: { x: number; y: number }) => {
     const pixels = pixelsRef.current;
     const mask = maskRef.current;
-    if (mode !== 'click' || isProcessing || !pixels || !mask || !imgDim || !canvasRef.current) return;
-
-    const rect = canvasRef.current.getBoundingClientRect();
-    const scaleX = canvasRef.current.width / rect.width;
-    const scaleY = canvasRef.current.height / rect.height;
-    const cx = (e.clientX - rect.left) * scaleX;
-    const cy = (e.clientY - rect.top) * scaleY;
+    if (isProcessing || !pixels || !mask || !imgDim) return;
+    if (pt.x < 0 || pt.y < 0 || pt.x >= imgDim.w || pt.y >= imgDim.h) return;
 
     setIsProcessing(true);
     setStatusText('Removing region...');
     await nextPaint();
     try {
-      const { filled, bounds } = floodFill(pixels, mask, imgDim.w, imgDim.h, [{ x: cx, y: cy }], tolerance);
+      const { filled, bounds } = floodFill(pixels, mask, imgDim.w, imgDim.h, [pt], tolerance);
       const entry = bounds ? clearFilled(filled, bounds) : null;
       if (entry && bounds) {
         pushHistory(entry);
@@ -508,21 +556,11 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     }
   };
 
-  // ─── Brush handlers ───────────────────────────────────────────────────
-  const getImageCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const cvs = canvasRef.current;
-    if (!cvs) return null;
-    const rect = cvs.getBoundingClientRect();
-    const scaleX = cvs.width / rect.width;
-    const scaleY = cvs.height / rect.height;
-    return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
-    };
-  };
-
+  // ─── Brush ────────────────────────────────────────────────────────────
   /** Paint one brush dab onto the alpha mask; returns the touched rectangle. */
-  const paintBrushMask = (x: number, y: number, mask: Uint8Array, w: number, h: number, value: number): Rect | null => {
+  const paintBrushMask = (x: number, y: number, mask: Uint8Array, w: number, h: number, erase: boolean): Rect | null => {
+    const origAlpha = origAlphaRef.current;
+    if (!origAlpha) return null;
     const radius = brushSize / 2;
     const rSq = radius * radius;
     const x0 = Math.max(0, Math.floor(x - radius));
@@ -536,20 +574,20 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
         const dx = px - x, dy = py - y;
         if (dx * dx + dy * dy <= rSq) {
           // Restore brings back the image's original alpha
-          mask[py * w + px] = value === 0 ? 0 : origAlphaRef.current![py * w + px];
+          mask[py * w + px] = erase ? 0 : origAlpha[py * w + px];
         }
       }
     }
     return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   };
 
-  /** Paint dabs from `from` to `to`, then refresh the touched area. */
+  /** Paint dabs from `from` to `to` (image space), then refresh the touched area. */
   const paintSegment = (from: { x: number; y: number }, to: { x: number; y: number }) => {
     const mask = maskRef.current;
     const stroke = strokeRef.current;
     if (!mask || !imgDim || !stroke) return;
     const { w, h } = imgDim;
-    const value = brushMode === 'erase' ? 0 : 255;
+    const erase = brushMode === 'erase';
 
     const dx = to.x - from.x;
     const dy = to.y - from.y;
@@ -561,34 +599,12 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     let dirty: Rect | null = null;
     for (let i = 0; i <= steps; i++) {
       const t = steps === 0 ? 0 : i / steps;
-      dirty = unionRect(dirty, paintBrushMask(from.x + dx * t, from.y + dy * t, mask, w, h, value));
+      dirty = unionRect(dirty, paintBrushMask(from.x + dx * t, from.y + dy * t, mask, w, h, erase));
     }
     if (dirty) {
       stroke.dirty = unionRect(stroke.dirty, dirty);
       renderPreview(dirty);
     }
-  };
-
-  const handleBrushDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (mode !== 'brush' || isProcessing || !maskRef.current) return;
-    if (e.button !== 0) return; // left-click only
-    e.preventDefault();
-    const pos = getImageCoords(e);
-    if (!pos) return;
-    setIsBrushing(true);
-    strokeRef.current = { snapshot: maskRef.current.slice(), dirty: null };
-    lastBrushPosRef.current = pos;
-    paintSegment(pos, pos);
-  };
-
-  const handleBrushMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!isBrushing || mode !== 'brush') return;
-    const pos = getImageCoords(e);
-    if (!pos) return;
-    if (lastBrushPosRef.current) {
-      paintSegment(lastBrushPosRef.current, pos);
-    }
-    lastBrushPosRef.current = pos;
   };
 
   /** Finish a stroke: record one undo step covering everything it touched. */
@@ -603,15 +619,40 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     refreshChanged();
   };
 
-  const handleBrushUp = () => {
-    if (isBrushing && mode === 'brush') {
-      commitBrushStroke();
-    }
-    setIsBrushing(false);
-    lastBrushPosRef.current = null;
+  /** Drop a stroke that turned into a pinch. */
+  const revertBrushStroke = () => {
+    const stroke = strokeRef.current;
+    strokeRef.current = null;
+    const mask = maskRef.current;
+    if (!stroke || !stroke.dirty || !mask || !imgDim) return;
+    writeRegion(mask, imgDim.w, stroke.dirty, readRegion(stroke.snapshot, imgDim.w, stroke.dirty));
+    renderPreview(stroke.dirty);
   };
 
-  // ─── Lasso handlers ───────────────────────────────────────────────────
+  /** Show the brush-size ring centered on a client point. */
+  const showBrushRing = (p: GesturePoint) => {
+    const container = containerRef.current;
+    const el = brushCursorRef.current;
+    if (!container || !el) return;
+    const rect = container.getBoundingClientRect();
+    const size = brushSize * viewRef.current.zoom;
+    el.style.left = `${p.x - rect.left - size / 2}px`;
+    el.style.top = `${p.y - rect.top - size / 2}px`;
+    el.style.width = `${size}px`;
+    el.style.height = `${size}px`;
+    el.style.display = 'block';
+  };
+
+  const hideBrushRing = () => {
+    if (brushCursorRef.current) brushCursorRef.current.style.display = 'none';
+  };
+
+  // Hide brush cursor when leaving brush mode
+  useEffect(() => {
+    if (mode !== 'brush') hideBrushRing();
+  }, [mode]);
+
+  // ─── Lasso ────────────────────────────────────────────────────────────
   const clearLassoOverlay = () => {
     const overlay = overlayCanvasRef.current;
     if (overlay) {
@@ -640,34 +681,14 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     // Fill with semi-transparent overlay
     ctx.fillStyle = lassoMode === 'erase' ? 'rgba(255, 0, 0, 0.15)' : 'rgba(0, 255, 0, 0.15)';
     ctx.fill();
-    // Stroke the path
+    // Stroke the path; keep it about 2 screen pixels wide at any zoom
     ctx.strokeStyle = lassoMode === 'erase' ? 'rgba(255, 80, 80, 0.9)' : 'rgba(80, 255, 80, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = Math.max(1, 2 / viewRef.current.zoom);
+    ctx.setLineDash([6 / viewRef.current.zoom, 4 / viewRef.current.zoom]);
     ctx.stroke();
   };
 
-  const handleLassoDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (mode !== 'lasso' || isProcessing) return;
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const pos = getImageCoords(e);
-    if (!pos) return;
-    setIsLassoing(true);
-    lassoPointsRef.current = [pos];
-  };
-
-  const handleLassoMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!isLassoing || mode !== 'lasso') return;
-    const pos = getImageCoords(e);
-    if (!pos) return;
-    lassoPointsRef.current.push(pos);
-    drawLassoOverlay();
-  };
-
-  const handleLassoUp = () => {
-    if (!isLassoing || mode !== 'lasso') return;
-    setIsLassoing(false);
+  const finishLasso = () => {
     const pts = lassoPointsRef.current;
     lassoPointsRef.current = [];
     clearLassoOverlay();
@@ -698,86 +719,110 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     refreshChanged();
   };
 
-  // ─── Pan handlers (middle-click or right-click) ───────────────────────
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const container = containerRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    // Mouse position relative to container
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const factor = e.deltaY > 0 ? 1 / 1.12 : 1.12;
-    setZoom(prevZoom => {
-      const newZoom = Math.max(0.05, Math.min(10, prevZoom * factor));
-      const scale = newZoom / prevZoom;
-      // Adjust pan so the point under the cursor stays fixed
-      setPan(prev => ({
-        x: mx - scale * (mx - prev.x),
-        y: my - scale * (my - prev.y),
-      }));
-      return newZoom;
-    });
-  };
-
-  const handlePanStart = (e: React.MouseEvent) => {
-    if (e.button === 1 || e.button === 2) {
-      e.preventDefault();
-      setIsPanning(true);
-      panStartRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
-    }
-  };
-
-  const handlePanMove = (e: React.MouseEvent) => {
-    if (!isPanning) return;
-    const dx = e.clientX - panStartRef.current.x;
-    const dy = e.clientY - panStartRef.current.y;
-    setPan({ x: panStartRef.current.panX + dx, y: panStartRef.current.panY + dy });
-  };
-
-  const handlePanEnd = () => {
-    setIsPanning(false);
-  };
-
-  // ─── Mouse handlers dispatch ──────────────────────────────────────────
-  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (e.button === 1 || e.button === 2) {
-      handlePanStart(e);
-      return;
-    }
-    if (mode === 'brush') {
-      handleBrushDown(e);
-    }
-    if (mode === 'lasso') {
-      handleLassoDown(e);
-    }
-  };
-
-  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (isPanning) {
-      handlePanMove(e);
-      return;
-    }
-    if (mode === 'brush' && isBrushing) {
-      handleBrushMove(e);
-    }
-    if (mode === 'lasso' && isLassoing) {
-      handleLassoMove(e);
-    }
-  };
-
-  const handleCanvasMouseUp = () => {
-    if (isPanning) {
-      handlePanEnd();
-      return;
-    }
-    if (mode === 'brush') {
-      handleBrushUp();
-    }
-    if (mode === 'lasso') {
-      handleLassoUp();
-    }
-  };
+  // ─── Pointer input on the preview ─────────────────────────────────────
+  // Mouse, pen and one finger drive the active tool; middle/right mouse
+  // drag pans; two fingers pinch-zoom and pan. In Tap and AI modes a
+  // one-finger drag pans too.
+  const previewGestures = usePointerGestures({
+    onStart: (p, e) => {
+      if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) {
+        e.preventDefault();
+        gestureRef.current = { kind: 'pan', last: p };
+        setIsPanning(true);
+        return;
+      }
+      if (e.button !== 0 || isProcessing || !imgDim) return false;
+      const pt = toImage(p);
+      if (!pt) return false;
+      if (mode === 'brush') {
+        const mask = maskRef.current;
+        if (!mask) return false;
+        e.preventDefault();
+        strokeRef.current = { snapshot: mask.slice(), dirty: null };
+        gestureRef.current = { kind: 'brush', last: pt };
+        paintSegment(pt, pt);
+        showBrushRing(p);
+        return;
+      }
+      if (mode === 'lasso') {
+        e.preventDefault();
+        lassoPointsRef.current = [pt];
+        gestureRef.current = { kind: 'lasso' };
+        return;
+      }
+      gestureRef.current = { kind: 'tap', last: p, moved: false };
+    },
+    onMove: (p, e, dragging) => {
+      const g = gestureRef.current;
+      if (!g) return;
+      if (g.kind === 'pan') {
+        panBy(p.x - g.last.x, p.y - g.last.y);
+        g.last = p;
+      } else if (g.kind === 'brush') {
+        const pt = toImage(p);
+        if (pt) {
+          paintSegment(g.last, pt);
+          g.last = pt;
+        }
+        showBrushRing(p);
+      } else if (g.kind === 'lasso') {
+        const pt = toImage(p);
+        if (pt) {
+          lassoPointsRef.current.push(pt);
+          drawLassoOverlay();
+        }
+      } else if (dragging) {
+        g.moved = true;
+        // Touch and pen drags pan; a mouse keeps left-drag inert as before
+        if (e.pointerType !== 'mouse') panBy(p.x - g.last.x, p.y - g.last.y);
+        g.last = p;
+      }
+    },
+    onEnd: (p, e) => {
+      const g = gestureRef.current;
+      gestureRef.current = null;
+      if (!g) return;
+      if (g.kind === 'pan') {
+        setIsPanning(false);
+      } else if (g.kind === 'brush') {
+        commitBrushStroke();
+        if (e.pointerType !== 'mouse') hideBrushRing();
+      } else if (g.kind === 'lasso') {
+        finishLasso();
+      } else if (!g.moved && mode === 'click') {
+        const pt = toImage(p);
+        if (pt) removeRegionAt(pt);
+      }
+    },
+    onCancel: () => {
+      const g = gestureRef.current;
+      gestureRef.current = null;
+      if (!g) return;
+      if (g.kind === 'pan') setIsPanning(false);
+      if (g.kind === 'brush') {
+        revertBrushStroke();
+        hideBrushRing();
+      }
+      if (g.kind === 'lasso') {
+        lassoPointsRef.current = [];
+        clearLassoOverlay();
+      }
+    },
+    onHover: (p) => {
+      if (mode === 'brush') showBrushRing(p);
+    },
+    onPinch: ({ center, prevCenter, scale }) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const { zoom: z0, pan: p0 } = viewRef.current;
+      const z1 = clampPreviewZoom(z0 * scale);
+      // Keep the image point under the previous midpoint under the current one
+      const ix = (prevCenter.x - rect.left - p0.x) / z0;
+      const iy = (prevCenter.y - rect.top - p0.y) / z0;
+      setView(z1, { x: center.x - rect.left - ix * z1, y: center.y - rect.top - iy * z1 });
+    },
+  });
 
   // ─── Apply final result ───────────────────────────────────────────────
   const handleApply = () => {
@@ -829,18 +874,261 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     return 'cursor-default';
   };
 
-  // ─── Render ───────────────────────────────────────────────────────────
+  // ─── Shared pieces ────────────────────────────────────────────────────
+  const errorBanner = errorText && (
+    <div data-bg-error className="px-4 py-2 bg-red-900/40 border-b border-red-700 text-xs text-red-300 flex items-start gap-2">
+      <span className="font-bold text-red-400 mt-px">!</span>
+      <span className="flex-1">{errorText}</span>
+      <button onClick={() => setErrorText(null)} className="text-red-400 hover:text-red-200 shrink-0">✕</button>
+    </div>
+  );
+
+  const previewArea = (
+    <div className="flex-1 min-h-0 relative">
+      {/* Status overlay */}
+      {(isProcessing || statusText) && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/60 gap-3">
+          <div className="flex items-center gap-2">
+            <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+            <span className="text-sm font-medium text-white">{statusText || 'Processing...'}</span>
+          </div>
+          {downloadProgress !== null && downloadProgress < 100 && (
+            <div className="w-48 h-2 bg-gray-700 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-500 transition-all duration-300"
+                style={{ width: `${downloadProgress}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Preview container with pan & zoom */}
+      <div
+        ref={containerRef}
+        data-region="bg-preview"
+        className={`w-full h-full overflow-hidden bg-gray-900 relative ${getCursorClass()}`}
+        style={{ touchAction: 'none' }}
+        {...previewGestures}
+        onPointerLeave={(e) => { if (e.pointerType !== 'touch' && !gestureRef.current) hideBrushRing(); }}
+        onWheel={handleWheel}
+        onContextMenu={e => e.preventDefault()}
+      >
+        <div
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            transformOrigin: '0 0',
+            display: 'inline-block',
+            position: 'relative',
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            style={{ display: 'block', imageRendering: zoom > 2 ? 'pixelated' : 'auto' }}
+          />
+          {/* Lasso overlay canvas — sits on top of main canvas */}
+          <canvas
+            ref={overlayCanvasRef}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '100%',
+              height: '100%',
+              pointerEvents: 'none',
+              imageRendering: zoom > 2 ? 'pixelated' : 'auto',
+            }}
+          />
+        </div>
+        {/* Brush size ring — positioned via ref, no React re-renders */}
+        <div
+          ref={brushCursorRef}
+          style={{
+            position: 'absolute',
+            display: 'none',
+            border: '1.5px solid rgba(255, 255, 255, 0.8)',
+            borderRadius: '50%',
+            pointerEvents: 'none',
+            zIndex: 10,
+            boxShadow: '0 0 0 1px rgba(0, 0, 0, 0.5)',
+            willChange: 'left, top, width, height',
+          }}
+        />
+        {isMobile && (
+          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 text-[11px] text-gray-300 pointer-events-none">
+            Pinch to zoom · two fingers to pan
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  const eraseRestoreToggle = (value: 'erase' | 'restore', onChange: (v: 'erase' | 'restore') => void, size: 'sm' | 'lg') => (
+    <div className="flex rounded overflow-hidden border border-gray-600 flex-shrink-0">
+      {(['erase', 'restore'] as const).map((v) => (
+        <button
+          key={v}
+          onClick={() => onChange(v)}
+          aria-pressed={value === v}
+          className={`${size === 'lg' ? 'px-3 h-9 text-sm' : 'px-3 py-1.5 text-xs'} font-medium transition-colors ${
+            value === v
+              ? (v === 'erase' ? 'bg-red-600 text-white' : 'bg-green-600 text-white')
+              : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+          }`}
+        >
+          {v === 'erase' ? 'Erase' : 'Restore'}
+        </button>
+      ))}
+    </div>
+  );
+
+  // ─── Phone layout ─────────────────────────────────────────────────────
+  if (isMobile) {
+    const mobileSettings = (() => {
+      switch (mode) {
+        case 'ai':
+          return (
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-1.5 text-sm text-gray-300 whitespace-nowrap">
+                <input
+                  id="input-bg-crisp-edges"
+                  type="checkbox"
+                  checked={crispEdges}
+                  onChange={e => setCrispEdges(e.target.checked)}
+                  className="w-4 h-4 rounded bg-gray-700 border-gray-600 accent-blue-500"
+                />
+                Crisp
+              </label>
+              <input
+                id="input-bg-edge-threshold"
+                type="range" min="1" max="254" value={edgeThreshold}
+                disabled={!crispEdges}
+                onChange={e => setEdgeThreshold(Number(e.target.value))}
+                aria-label="Crisp edge threshold"
+                className="flex-1 min-w-0 accent-blue-500 disabled:opacity-40"
+              />
+              <span className="text-xs text-gray-400 w-9 text-right">{Math.round((edgeThreshold / 255) * 100)}%</span>
+              <button
+                onClick={handleAiRemove}
+                disabled={isProcessing || !imgDim}
+                className="px-3 h-9 text-sm font-semibold text-white bg-blue-600 rounded-md disabled:opacity-50 flex-shrink-0"
+              >
+                Remove BG
+              </button>
+            </div>
+          );
+        case 'click':
+          return (
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-gray-400">Tolerance</span>
+              <input
+                type="range" min="1" max="255" value={tolerance}
+                onChange={e => setTolerance(Number(e.target.value))}
+                aria-label="Tolerance"
+                className="flex-1 min-w-0 accent-blue-500"
+              />
+              <span className="text-xs text-gray-400 w-7 text-right">{tolerance}</span>
+              <button
+                onClick={handleLegacyRemove}
+                disabled={isProcessing || !imgDim}
+                className="px-3 h-9 text-sm text-gray-200 bg-gray-700 rounded-md disabled:opacity-50 flex-shrink-0"
+                title="Auto-remove from corners"
+              >
+                Corners
+              </button>
+            </div>
+          );
+        case 'lasso':
+          return (
+            <div className="flex items-center gap-3">
+              {eraseRestoreToggle(lassoMode, setLassoMode, 'lg')}
+              <span className="text-xs text-gray-500">Draw around an area with one finger</span>
+            </div>
+          );
+        case 'brush':
+          return (
+            <div className="flex items-center gap-2">
+              {eraseRestoreToggle(brushMode, setBrushMode, 'lg')}
+              <input
+                type="range" min="1" max="100" value={brushSize}
+                onChange={e => setBrushSize(Number(e.target.value))}
+                aria-label="Brush size"
+                className="flex-1 min-w-0 accent-blue-500"
+              />
+              <span className="text-xs text-gray-400 w-10 text-right">{brushSize}px</span>
+            </div>
+          );
+      }
+    })();
+
+    const smallBtn = 'h-9 px-3 text-sm text-gray-200 bg-gray-700 rounded-md disabled:opacity-30';
+    return (
+      <DraggableModal
+        isOpen={isOpen}
+        title="Background Removal"
+        onClose={onClose}
+        modalId="modal-bg-removal"
+        noPadding
+        headerActions={
+          <button
+            id="btn-bg-apply"
+            onClick={handleApply}
+            disabled={isProcessing || !hasChanges}
+            className="px-4 h-8 mr-1 text-sm font-semibold text-white bg-blue-600 rounded-md disabled:opacity-40"
+          >
+            Apply
+          </button>
+        }
+      >
+        <div className="flex flex-col h-full text-gray-200">
+          {errorBanner}
+          {previewArea}
+          <div
+            className="border-t border-gray-700 bg-panel-bg px-3 pt-2 space-y-2"
+            style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+          >
+            {/* Mode switch */}
+            <div className="grid grid-cols-4 gap-1 p-1 bg-gray-900 rounded-lg" role="tablist">
+              {MOBILE_MODES.map(({ key, label }) => (
+                <button
+                  key={key}
+                  data-mode={key}
+                  role="tab"
+                  aria-selected={mode === key}
+                  onClick={() => setMode(key)}
+                  className={`h-9 rounded-md text-sm font-medium transition-colors ${
+                    mode === key ? 'bg-blue-600 text-white' : 'text-gray-400'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {mobileSettings}
+            {/* History and zoom */}
+            <div className="flex items-center gap-1.5">
+              <button onClick={handleUndo} disabled={isProcessing || !canUndo} className={smallBtn}>Undo</button>
+              <button onClick={handleRedo} disabled={isProcessing || !canRedo} className={smallBtn}>Redo</button>
+              <button onClick={handleReset} disabled={isProcessing || !hasChanges} className={smallBtn}>Reset</button>
+              <div className="flex-1" />
+              <button onClick={() => zoomAround(1 / 1.25)} className={`${smallBtn} px-0 w-9`} aria-label="Zoom out">−</button>
+              <span className="text-xs text-gray-400 w-11 text-center">{Math.round(zoom * 100)}%</span>
+              <button onClick={() => zoomAround(1.25)} className={`${smallBtn} px-0 w-9`} aria-label="Zoom in">+</button>
+              <button onClick={fitPreviewToScreen} className={smallBtn}>Fit</button>
+            </div>
+          </div>
+        </div>
+      </DraggableModal>
+    );
+  }
+
+  // ─── Desktop layout ───────────────────────────────────────────────────
   return (
     <DraggableModal isOpen={isOpen} title="Background Removal" onClose={onClose} modalId="modal-bg-removal">
       <div className="flex flex-col h-full text-gray-200">
         {/* Mode tabs */}
         <div className="flex border-b border-gray-700 bg-gray-800/50">
-          {([
-            { key: 'click' as Mode, label: 'Click Remove' },
-            { key: 'lasso' as Mode, label: 'Lasso' },
-            { key: 'brush' as Mode, label: 'Brush Refine' },
-            { key: 'ai' as Mode, label: 'AI Auto' },
-          ]).map(({ key, label }) => (
+          {DESKTOP_MODES.map(({ key, label }) => (
             <button
               key={key}
               data-mode={key}
@@ -856,120 +1144,16 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
           ))}
         </div>
 
-        {/* Error banner */}
-        {errorText && (
-          <div data-bg-error className="px-4 py-2 bg-red-900/40 border-b border-red-700 text-xs text-red-300 flex items-start gap-2">
-            <span className="font-bold text-red-400 mt-px">!</span>
-            <span className="flex-1">{errorText}</span>
-            <button onClick={() => setErrorText(null)} className="text-red-400 hover:text-red-200 shrink-0">✕</button>
-          </div>
-        )}
-
-        {/* Preview area */}
-        <div className="flex-1 min-h-0 relative">
-          {/* Status overlay */}
-          {(isProcessing || statusText) && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/60 gap-3">
-              <div className="flex items-center gap-2">
-                <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-                <span className="text-sm font-medium text-white">{statusText || 'Processing...'}</span>
-              </div>
-              {downloadProgress !== null && downloadProgress < 100 && (
-                <div className="w-48 h-2 bg-gray-700 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-blue-500 transition-all duration-300"
-                    style={{ width: `${downloadProgress}%` }}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Preview container with pan & zoom */}
-          <div
-            ref={containerRef}
-            className="w-full h-full overflow-hidden bg-gray-900 relative"
-            onWheel={handleWheel}
-            onMouseDown={handlePanStart}
-            onMouseMove={(e) => {
-              handlePanMove(e);
-              // Update brush cursor via direct DOM manipulation (no React re-render)
-              if (mode === 'brush' && containerRef.current && brushCursorRef.current) {
-                const rect = containerRef.current.getBoundingClientRect();
-                const cx = e.clientX - rect.left;
-                const cy = e.clientY - rect.top;
-                const size = brushSize * zoom;
-                const el = brushCursorRef.current;
-                el.style.left = `${cx - size / 2}px`;
-                el.style.top = `${cy - size / 2}px`;
-                el.style.width = `${size}px`;
-                el.style.height = `${size}px`;
-                el.style.display = 'block';
-              }
-            }}
-            onMouseUp={handlePanEnd}
-            onMouseLeave={() => {
-              handlePanEnd();
-              if (brushCursorRef.current) brushCursorRef.current.style.display = 'none';
-            }}
-            onContextMenu={e => e.preventDefault()}
-          >
-            <div
-              style={{
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                transformOrigin: '0 0',
-                display: 'inline-block',
-                position: 'relative',
-              }}
-            >
-              <canvas
-                ref={canvasRef}
-                className={getCursorClass()}
-                onClick={(mode === 'click' && !isProcessing) ? handleCanvasClick : undefined}
-                onMouseDown={handleCanvasMouseDown}
-                onMouseMove={handleCanvasMouseMove}
-                onMouseUp={handleCanvasMouseUp}
-                onMouseLeave={handleCanvasMouseUp}
-                style={{ display: 'block', imageRendering: zoom > 2 ? 'pixelated' : 'auto' }}
-              />
-              {/* Lasso overlay canvas — sits on top of main canvas */}
-              <canvas
-                ref={overlayCanvasRef}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: '100%',
-                  pointerEvents: 'none',
-                  imageRendering: zoom > 2 ? 'pixelated' : 'auto',
-                }}
-              />
-            </div>
-            {/* Brush size cursor overlay — positioned via ref, no React re-renders */}
-            <div
-              ref={brushCursorRef}
-              style={{
-                position: 'absolute',
-                display: 'none',
-                border: '1.5px solid rgba(255, 255, 255, 0.8)',
-                borderRadius: '50%',
-                pointerEvents: 'none',
-                zIndex: 10,
-                boxShadow: '0 0 0 1px rgba(0, 0, 0, 0.5)',
-                willChange: 'left, top, width, height',
-              }}
-            />
-          </div>
-        </div>
+        {errorBanner}
+        {previewArea}
 
         {/* Bottom controls */}
         <div className="border-t border-gray-700 px-4 py-3 space-y-3">
           {/* Zoom bar */}
           <div className="flex items-center gap-2 text-xs">
-            <button onClick={() => setZoom(z => Math.max(0.05, z - 0.25))} className="px-1.5 py-0.5 text-gray-400 hover:text-white bg-gray-700 rounded">−</button>
+            <button onClick={() => zoomAround(1 / 1.25)} className="px-1.5 py-0.5 text-gray-400 hover:text-white bg-gray-700 rounded">−</button>
             <span className="text-gray-400 min-w-[40px] text-center">{Math.round(zoom * 100)}%</span>
-            <button onClick={() => setZoom(z => Math.min(10, z + 0.25))} className="px-1.5 py-0.5 text-gray-400 hover:text-white bg-gray-700 rounded">+</button>
+            <button onClick={() => zoomAround(1.25)} className="px-1.5 py-0.5 text-gray-400 hover:text-white bg-gray-700 rounded">+</button>
             <button
               onClick={fitPreviewToScreen}
               className="text-gray-400 hover:text-white bg-gray-700 rounded px-2 py-0.5"
@@ -1065,24 +1249,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
                 Draw a freehand selection around an area to erase or restore it. The region fills when you release the mouse.
               </p>
               <div className="flex items-center gap-3">
-                <div className="flex rounded overflow-hidden border border-gray-600">
-                  <button
-                    onClick={() => setLassoMode('erase')}
-                    className={`px-3 py-1.5 text-xs font-medium transition-colors ${
-                      lassoMode === 'erase' ? 'bg-red-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                    }`}
-                  >
-                    Erase
-                  </button>
-                  <button
-                    onClick={() => setLassoMode('restore')}
-                    className={`px-3 py-1.5 text-xs font-medium transition-colors ${
-                      lassoMode === 'restore' ? 'bg-green-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                    }`}
-                  >
-                    Restore
-                  </button>
-                </div>
+                {eraseRestoreToggle(lassoMode, setLassoMode, 'sm')}
                 <span className="text-xs text-gray-500">Draw around an area, then release to apply</span>
               </div>
             </div>
@@ -1094,24 +1261,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
                 Paint over areas to erase or restore them. Use after AI or Click removal to refine edges.
               </p>
               <div className="flex items-center gap-3">
-                <div className="flex rounded overflow-hidden border border-gray-600">
-                  <button
-                    onClick={() => setBrushMode('erase')}
-                    className={`px-3 py-1.5 text-xs font-medium transition-colors ${
-                      brushMode === 'erase' ? 'bg-red-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                    }`}
-                  >
-                    Erase
-                  </button>
-                  <button
-                    onClick={() => setBrushMode('restore')}
-                    className={`px-3 py-1.5 text-xs font-medium transition-colors ${
-                      brushMode === 'restore' ? 'bg-green-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                    }`}
-                  >
-                    Restore
-                  </button>
-                </div>
+                {eraseRestoreToggle(brushMode, setBrushMode, 'sm')}
                 <label className="text-xs text-gray-400 whitespace-nowrap">Size: {brushSize}px</label>
                 <input
                   type="range" min="1" max="100" value={brushSize}
