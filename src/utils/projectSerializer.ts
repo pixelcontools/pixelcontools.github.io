@@ -3,7 +3,7 @@
  * Handles save/load operations for .pixcomp files
  */
 
-import { ProjectData } from '../types/compositor.types';
+import { Layer, ProjectData } from '../types/compositor.types';
 
 const CURRENT_VERSION = '1.0.0';
 const MIN_SUPPORTED_VERSION = '1.0.0';
@@ -54,7 +54,7 @@ export async function deserializeProject(jsonString: string): Promise<ProjectDat
     // Filter out temporary canvas preview layers
     if (data.layers) {
       data.layers = data.layers.filter(
-        (layer: any) => layer.id !== '__text_canvas_preview__' && layer.id !== '__shape_canvas_preview__' && layer.id !== '__modify_canvas_preview__'
+        (layer: { id: string }) => layer.id !== '__text_canvas_preview__' && layer.id !== '__shape_canvas_preview__' && layer.id !== '__modify_canvas_preview__'
       );
     }
 
@@ -98,6 +98,7 @@ function isVersionCompatible(version: string): boolean {
 /**
  * Validate project data structure
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- parsed JSON of unknown shape, checked field by field below
 function validateProjectData(data: any): void {
   const requiredFields = ['version', 'canvas', 'layers', 'viewport', 'grid', 'rulers'];
 
@@ -146,7 +147,7 @@ function validateProjectData(data: any): void {
 /**
  * Validate that all layer images can be loaded
  */
-async function validateLayerImages(layers: any[]): Promise<void> {
+async function validateLayerImages(layers: { name: string; imageData: string }[]): Promise<void> {
   for (let i = 0; i < layers.length; i++) {
     const layer = layers[i];
 
@@ -187,7 +188,7 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement> {
  * Export canvas to PNG blob at specified scale
  */
 export async function exportCanvasToPNG(
-  layers: any[],
+  layers: Layer[],
   width: number,
   height: number,
   scale: number = 1,
@@ -205,8 +206,9 @@ export async function exportCanvasToPNG(
 
   // CRITICAL: Disable image smoothing
   ctx.imageSmoothingEnabled = false;
-  (ctx as any).webkitImageSmoothingEnabled = false;
-  (ctx as any).mozImageSmoothingEnabled = false;
+  const legacyCtx = ctx as CanvasRenderingContext2D & { webkitImageSmoothingEnabled?: boolean; mozImageSmoothingEnabled?: boolean };
+  legacyCtx.webkitImageSmoothingEnabled = false;
+  legacyCtx.mozImageSmoothingEnabled = false;
 
   // Scale context
   ctx.scale(scale, scale);

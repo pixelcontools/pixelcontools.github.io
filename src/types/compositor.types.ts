@@ -51,7 +51,7 @@ export interface Layer {
   shapeColor?: string; // Hex color for shape
   lineHeight?: number; // Text line height
   letterSpacing?: number; // Text letter spacing
-  fontWeight?: 'normal' | 'bold' | 'lighter'; // Text font weight
+  fontWeight?: 'normal' | 'bold' | 'lighter' | '300'; // Text font weight ('300' = Light, set by the text editor)
 }
 
 // Viewport state

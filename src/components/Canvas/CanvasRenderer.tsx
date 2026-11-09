@@ -151,8 +151,9 @@ function CanvasRenderer() {
 
     // CRITICAL: Disable image smoothing for pixel-perfect rendering
     ctx.imageSmoothingEnabled = false;
-    (ctx as any).webkitImageSmoothingEnabled = false;
-    (ctx as any).mozImageSmoothingEnabled = false;
+    const legacyCtx = ctx as CanvasRenderingContext2D & { webkitImageSmoothingEnabled?: boolean; mozImageSmoothingEnabled?: boolean };
+    legacyCtx.webkitImageSmoothingEnabled = false;
+    legacyCtx.mozImageSmoothingEnabled = false;
 
     // Set canvas size
     canvas.width = project.canvas.width;
@@ -707,9 +708,9 @@ function CanvasRenderer() {
                         onClick={(e) => {
                           e.stopPropagation();
                           if (isTextLayer) {
-                            (window as any).openTextLayerModal?.(layer);
+                            window.openTextLayerModal?.(layer);
                           } else if (isShapeLayer) {
-                            (window as any).openShapeModal?.(layer);
+                            window.openShapeModal?.(layer);
                           }
                         }}
                         onMouseDown={(e) => e.stopPropagation()}

@@ -20,7 +20,8 @@ import { useInitializePreferences } from './hooks/useLocalStorage';
 import { useIsMobile } from './hooks/useIsMobile';
 import { Layer } from './types/compositor.types';
 import { addImageFilesAsLayers } from './utils/imageImport';
-import TutorialOverlay, { useTutorialFirstVisit } from './components/Tutorial/TutorialOverlay';
+import TutorialOverlay from './components/Tutorial/TutorialOverlay';
+import { useTutorialFirstVisit } from './hooks/useTutorialFirstVisit';
 
 /**
  * Main application component

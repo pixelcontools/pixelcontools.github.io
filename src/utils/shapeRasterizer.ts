@@ -55,7 +55,7 @@ function getShapeBounds(options: ShapeRasterizeOptions, radius: number): { minX:
     const outerRadius = radius * stretchX;
     const innerRadius = (radius * 0.4) * stretchX;
     const angleStep = (Math.PI * 2) / (points * 2);
-    let startAngle = -Math.PI / 2;
+    const startAngle = -Math.PI / 2;
 
     for (let i = 0; i < points * 2; i++) {
       const currentAngle = startAngle + angleStep * i;
@@ -89,7 +89,7 @@ function getShapeBounds(options: ShapeRasterizeOptions, radius: number): { minX:
   } else {
     // Polygons
     const angleStep = (Math.PI * 2) / sides;
-    let startAngle = -Math.PI / 2;
+    const startAngle = -Math.PI / 2;
     
     for (let i = 0; i < sides; i++) {
       const currentAngle = startAngle + angleStep * i;
@@ -242,7 +242,7 @@ function drawPolygon(
   ctx.beginPath();
 
   const angle = (Math.PI * 2) / sides;
-  let startAngle = -Math.PI / 2;
+  const startAngle = -Math.PI / 2;
 
   for (let i = 0; i < sides; i++) {
     const currentAngle = startAngle + angle * i;
@@ -275,7 +275,7 @@ function drawStar(
   ctx.beginPath();
 
   const angle = (Math.PI * 2) / (points * 2);
-  let startAngle = -Math.PI / 2;
+  const startAngle = -Math.PI / 2;
 
   for (let i = 0; i < points * 2; i++) {
     const currentAngle = startAngle + angle * i;

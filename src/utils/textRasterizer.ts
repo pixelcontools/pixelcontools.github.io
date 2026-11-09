@@ -41,9 +41,8 @@ function measureText(
   fontWeight: string = 'normal'
 ): { width: number; height: number; lines: string[] } {
   ctx.font = `${fontWeight} ${fontSize * scale}px ${fontFamily}`;
-  // @ts-ignore - letterSpacing is a newer property
+  // letterSpacing is a newer property; older browsers don't have it
   if (typeof ctx.letterSpacing !== 'undefined') {
-     // @ts-ignore
     ctx.letterSpacing = `${letterSpacing * scale}px`;
   }
   
@@ -184,9 +183,8 @@ export async function rasterizeText(options: TextRasterizeOptions): Promise<Rast
   
   // Set up rendering context
   ctx.font = `${fontWeight} ${fontSize * scale}px ${fontFamily}`;
-  // @ts-ignore
+  // letterSpacing is a newer property; older browsers don't have it
   if (typeof ctx.letterSpacing !== 'undefined') {
-    // @ts-ignore
     ctx.letterSpacing = `${letterSpacing * scale}px`;
   }
   ctx.fillStyle = color;

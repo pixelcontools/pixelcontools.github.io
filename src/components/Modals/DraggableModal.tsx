@@ -116,7 +116,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [isDragging]);
+  }, [isDragging, size.width]);
 
   const handleResizeMouseDown = useCallback((direction: ResizeDirection) => (e: React.MouseEvent) => {
     e.preventDefault();
@@ -190,7 +190,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
       window.removeEventListener('mousemove', handleResizeMouseMove);
       window.removeEventListener('mouseup', handleResizeMouseUp);
     };
-  }, [isResizing]);
+  }, [isResizing, modalId]);
 
   if (!isOpen) return null;
 

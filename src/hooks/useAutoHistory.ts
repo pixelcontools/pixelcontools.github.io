@@ -12,8 +12,9 @@ import { ProjectData } from '../types/compositor.types';
  * Creates a comparison object excluding viewport to avoid tracking nav changes
  */
 function getProjectWithoutViewport(project: ProjectData): Omit<ProjectData, 'viewport'> {
-  const { viewport, ...rest } = project;
-  return rest;
+  const rest: Partial<ProjectData> = { ...project };
+  delete rest.viewport;
+  return rest as Omit<ProjectData, 'viewport'>;
 }
 
 export function useAutoHistory() {

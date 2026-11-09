@@ -52,10 +52,10 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
       setColor(existingLayer.fontColor || '#FFCDD2');
       setTextAlign(existingLayer.textAlign || 'left');
       setDisableTransparency(existingLayer.disableTransparency || false);
-      setLineHeight((existingLayer as any).lineHeight || 1.2);
-      setLetterSpacing((existingLayer as any).letterSpacing || 0);
+      setLineHeight(existingLayer.lineHeight || 1.2);
+      setLetterSpacing(existingLayer.letterSpacing || 0);
       // Map legacy 'lighter' value to '300' for backward compatibility
-      const fw = (existingLayer as any).fontWeight || 'normal';
+      const fw = existingLayer.fontWeight || 'normal';
       setFontWeight(fw === 'lighter' ? '300' : fw);
       setPreviewX(existingLayer.x);
       setPreviewY(existingLayer.y);
@@ -76,6 +76,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
       return;
     }
     generatePreview();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [text, fontSize, fontFamily, color, textAlign, disableTransparency, lineHeight, letterSpacing, fontWeight, isOpen]);
   
   // Handle canvas preview
@@ -94,6 +95,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
     } else {
       removeCanvasPreview();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [previewOnCanvas, previewImage, text, previewX, previewY]);
 
   // Sync preview position from store (handles dragging on canvas)
@@ -121,6 +123,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
     if (!isOpen) {
       removeCanvasPreview();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [isOpen]);
   
   // Close dropdown when clicking outside
@@ -144,6 +147,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
     } else if (fontWeight === 'bold' && !weights.includes(700)) {
       setFontWeight('normal');
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [fontFamily]);
   
   const generatePreview = async () => {
@@ -263,7 +267,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
         disableTransparency,
         letterSpacing,
         fontWeight
-      } as any);
+      });
       
       // Use preview position if canvas preview is enabled or we're editing an existing layer
       // (preserves the layer's current position when editing without "Show on Canvas" active)
@@ -288,7 +292,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
           ...(lineHeight !== 1.2 && { lineHeight }),
           ...(letterSpacing !== 0 && { letterSpacing }),
           ...(fontWeight !== 'normal' && { fontWeight })
-        } as any);
+        });
       } else {
         // Create new layer
         const newLayer: Layer = {
@@ -312,7 +316,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
           ...(lineHeight !== 1.2 && { lineHeight }),
           ...(letterSpacing !== 0 && { letterSpacing }),
           ...(fontWeight !== 'normal' && { fontWeight })
-        } as any;
+        };
         
         addLayer(newLayer);
       }
@@ -464,7 +468,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
                   <label className="text-[10px] text-gray-500 mb-1 block">Weight</label>
                   <select 
                     value={fontWeight}
-                    onChange={(e) => setFontWeight(e.target.value as any)}
+                    onChange={(e) => setFontWeight(e.target.value as typeof fontWeight)}
                     className="w-full px-2 py-1 bg-gray-900 border border-gray-600 rounded text-white text-sm"
                     disabled={isOnlyRegular}
                     title={isOnlyRegular ? 'This font only has one weight' : ''}

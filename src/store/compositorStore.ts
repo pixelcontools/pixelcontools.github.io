@@ -60,6 +60,13 @@ const DEFAULT_PROJECT_DATA: ProjectData = {
   },
 };
 
+/** The project without its viewport: undo/redo keeps the live viewport. */
+function withoutViewport(project: ProjectData): ProjectData {
+  const copy: Partial<ProjectData> = { ...project };
+  delete copy.viewport;
+  return copy as ProjectData;
+}
+
 const DEFAULT_HISTORY: HistoryState = {
   past: [],
   future: [],
@@ -628,8 +635,7 @@ const useCompositorStore = create<CompositorStore>()(
           // Push history exactly once if layers moved
           if (layersActuallyMoved) {
             const currentState = useCompositorStore.getState();
-            const { viewport, ...projectWithoutViewport } = currentState.project;
-            const newPast = [...currentState.history.past, projectWithoutViewport as ProjectData];
+            const newPast = [...currentState.history.past, withoutViewport(currentState.project)];
             if (newPast.length > currentState.history.maxSteps) {
               newPast.shift();
             }
@@ -665,8 +671,7 @@ const useCompositorStore = create<CompositorStore>()(
       pushHistory: () => {
         set((state) => {
           // Store project WITHOUT viewport - we'll preserve the current viewport during undo
-          const { viewport, ...projectWithoutViewport } = state.project;
-          const newPast = [...state.history.past, projectWithoutViewport as ProjectData];
+          const newPast = [...state.history.past, withoutViewport(state.project)];
           if (newPast.length > state.history.maxSteps) {
             newPast.shift();
           }
@@ -692,8 +697,7 @@ const useCompositorStore = create<CompositorStore>()(
           if (!previousProject) return state;
 
           // Add current project to future, but strip viewport like we do in pushHistory
-          const { viewport, ...projectWithoutViewport } = state.project;
-          const newFuture = [projectWithoutViewport as ProjectData, ...state.history.future];
+          const newFuture = [withoutViewport(state.project), ...state.history.future];
 
           return {
             project: {
@@ -718,8 +722,7 @@ const useCompositorStore = create<CompositorStore>()(
           const nextProject = newFuture.shift();
           
           // Add current project to past, but strip viewport like we do in pushHistory
-          const { viewport, ...projectWithoutViewport } = state.project;
-          const newPast = [...state.history.past, projectWithoutViewport as ProjectData];
+          const newPast = [...state.history.past, withoutViewport(state.project)];
 
           if (!nextProject) return state;
 

@@ -52,6 +52,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
   useEffect(() => {
     if (!isOpen) return;
     generatePreview();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [shapeType, size, stretchX, stretchY, color, isOpen]);
 
   // Handle canvas preview
@@ -70,6 +71,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
     } else {
       removeCanvasPreview();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [previewOnCanvas, previewImage, previewX, previewY]);
 
   // Sync preview position from store (handles dragging on canvas)
@@ -97,6 +99,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
     if (!isOpen) {
       removeCanvasPreview();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [isOpen]);
 
   const generatePreview = async () => {
@@ -221,7 +224,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
           shapeStretchY: stretchY,
           shapeColor: color,
           name: existingLayer.name,
-        } as any);
+        });
       } else {
         // Create new layer
         const newLayer: Layer = {
@@ -241,7 +244,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
           shapeStretchX: stretchX,
           shapeStretchY: stretchY,
           shapeColor: color,
-        } as any;
+        };
 
         addLayer(newLayer);
       }

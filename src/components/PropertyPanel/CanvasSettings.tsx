@@ -149,7 +149,7 @@ function CanvasSettings({ defaultCollapsed = false }: { defaultCollapsed?: boole
         onClick={() => {
           cropCanvasToLayers();
           // Auto-fit zoom after crop settles
-          (window as any).fitCanvasToScreen?.();
+          window.fitCanvasToScreen?.();
         }}
         disabled={layers.length === 0}
         className={`w-full px-3 py-2 rounded transition-colors text-xs font-medium ${

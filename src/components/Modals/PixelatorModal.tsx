@@ -71,6 +71,10 @@ const COMMON_HEIGHTS = [
   512, 550, 600, 650, 700, 750, 800, 850, 900, 950, 1000
 ];
 
+/** Saved Pixelator settings: free-form JSON kept in localStorage. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each value is checked before it is applied
+type PresetSettings = Record<string, any>;
+
 const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer }) => {
   const updateLayer = useCompositorStore((state) => state.updateLayer);
   const layers = useCompositorStore((state) => state.project.layers);
@@ -183,7 +187,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
 
   // Presets state
   const [isPresetsModalOpen, setIsPresetsModalOpen] = useState<boolean>(false);
-  const [presets, setPresets] = useState<{ name: string; settings: Record<string, any> }[]>([]);
+  const [presets, setPresets] = useState<{ name: string; settings: PresetSettings }[]>([]);
   const [presetName, setPresetName] = useState<string>('');
 
   const workerRef = useRef<Worker | null>(null);
@@ -269,6 +273,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     };
     workerRef.current = w;
     return w;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- calculateFitZoom reads refs; refitting only when the listed values change is intended
   }, [pinFitToScreen]);
 
   // Initialize Worker
@@ -970,7 +975,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   }, []);
 
   // ─── Preset management ─────────────────────────────────────────────
-  const getCurrentSettings = useCallback((): Record<string, any> => ({
+  const getCurrentSettings = useCallback((): PresetSettings => ({
     targetHeight, resamplingMethod, ditherMethod, ditherStrength,
     preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, bcsEnabled,
     useKmeans, kmeansColors, brightness, contrast, saturation, vibrance,
@@ -999,7 +1004,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     setPresetName('');
   }, [getCurrentSettings, presets]);
 
-  const loadPreset = useCallback((settings: Record<string, any>) => {
+  const loadPreset = useCallback((settings: PresetSettings) => {
     if (settings.targetHeight != null) setTargetHeight(settings.targetHeight);
     if (settings.resamplingMethod) setResamplingMethod(settings.resamplingMethod);
     if (settings.ditherMethod) setDitherMethod(settings.ditherMethod);
@@ -1288,7 +1293,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                 <label className="text-xs text-gray-500">Resampling</label>
                 <select
                   value={resamplingMethod}
-                  onChange={(e) => setResamplingMethod(e.target.value as any)}
+                  onChange={(e) => setResamplingMethod(e.target.value as typeof resamplingMethod)}
                   className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm"
                 >
                   <option value="nearest">Nearest Neighbor (Sharp)</option>
@@ -1967,7 +1972,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         </div>
                         <div>
                           <label className="text-xs text-gray-500">Algorithm</label>
-                          <select value={edgeDetectAlgorithm} onChange={(e) => { debounceTimeRef.current = 100; setEdgeDetectAlgorithm(e.target.value as any); }} className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm">
+                          <select value={edgeDetectAlgorithm} onChange={(e) => { debounceTimeRef.current = 100; setEdgeDetectAlgorithm(e.target.value as typeof edgeDetectAlgorithm); }} className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm">
                             <option value="sobel">Sobel (General Purpose)</option>
                             <option value="scharr">Scharr (Bold Edges)</option>
                             <option value="laplacian">Laplacian (Thin Lines)</option>

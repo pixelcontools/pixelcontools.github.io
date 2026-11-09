@@ -310,6 +310,7 @@ export function useKeyboardShortcuts() {
       isPanningRef.current = false;
       setSpaceHeld(false);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- startContinuousMovement reads the store directly; re-binding keys on every render is not needed
   }, [
     selectedLayerIds,
     project,

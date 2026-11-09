@@ -98,7 +98,7 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ isOpen, onClose, laye
       cancelled = true;
       window.clearTimeout(t);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [isOpen, layer.imageData, rotation, flipH, flipV]);
 
   // Push / pull the on-canvas preview layer whenever the toggle or bake changes.

@@ -157,7 +157,7 @@ function LayerPanel({ hideTitle = false, compact = false }: LayerPanelProps) {
 
           <button
             id="btn-create-text-layer"
-            onClick={() => (window as any).openTextLayerModal?.()}
+            onClick={() => window.openTextLayerModal?.()}
             className="flex-1 min-w-16 px-2 py-1 text-xs font-medium text-blue-400 hover:text-blue-300 bg-panel-bg hover:bg-blue-900 rounded transition-colors flex items-center justify-center gap-1"
             title="Create text layer"
             aria-label="Create text layer"
@@ -167,7 +167,7 @@ function LayerPanel({ hideTitle = false, compact = false }: LayerPanelProps) {
 
           <button
             id="btn-create-shape-layer"
-            onClick={() => (window as any).openShapeModal?.()}
+            onClick={() => window.openShapeModal?.()}
             className="flex-1 min-w-16 px-2 py-1 text-xs font-medium text-purple-400 hover:text-purple-300 bg-panel-bg hover:bg-purple-900 rounded transition-colors"
             title="Create shape layer"
             aria-label="Create shape layer"

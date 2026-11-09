@@ -297,7 +297,7 @@ export const removeBackground = (
             return { r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] };
           };
 
-          const colorDistance = (c1: any, c2: any) => {
+          const colorDistance = (c1: { r: number; g: number; b: number }, c2: { r: number; g: number; b: number }) => {
             const dr = c1.r - c2.r;
             const dg = c1.g - c2.g;
             const db = c1.b - c2.b;
@@ -328,7 +328,7 @@ export const removeBackground = (
           const inBounds = (x: number, y: number) => x >= 0 && x < w && y >= 0 && y < h;
 
           while (queue.length > 0) {
-            const { x, y, base } = queue.shift() as any;
+            const { x, y, base } = queue.shift()!;
             const idx = pixelIndex(x, y);
             if (visited[idx]) continue;
             visited[idx] = 1;

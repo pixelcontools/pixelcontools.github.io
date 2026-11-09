@@ -59,6 +59,7 @@ function FileOperations({ variant = 'toolbar', onAction }: FileOperationsProps) 
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the save handler only reads `project`, which is listed
   }, [project]);
 
   // ─── Save handlers ──────────────────────────────────────────────────────

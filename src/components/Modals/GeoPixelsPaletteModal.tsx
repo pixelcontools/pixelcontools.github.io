@@ -100,8 +100,8 @@ const GeoPixelsPaletteModal: React.FC<GeoPixelsPaletteModalProps> = ({ isOpen, o
         }
         setParsedColors(hexColors);
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to fetch user profile.');
+    } catch (err) {
+      setError((err instanceof Error && err.message) || 'Failed to fetch user profile.');
     } finally {
       setIsLoading(false);
     }

@@ -1,16 +1,7 @@
 // src/workers/pixelator.worker.ts
 
-const GEOPIXELS_PALETTE = [
-  "#FFFFFF","#F4F59F","#FFCA3A","#FF9F1C","#FF595E","#E71D36","#F3BBC2","#FF85A1","#BD637D","#CDB4DB","#6A4C93","#4D194D","#A8D0DC","#2EC4B6","#1A535C","#6D9DCD","#1982C4","#A1C181","#8AC926","#A0A0A0","#6B4226","#505050","#CFD078","#145A7A","#8B1D24","#C07F7A","#C49A6C","#5B7B1C","#000000"
-];
 
-const WPLACE_PALETTE = [
-  "#000000","#3C3C3C","#787878","#AAAAAA","#D2D2D2","#FFFFFF","#600018","#A50E1E","#ED1C24","#FA8072","#E45C1A","#FF7F27","#F6AA09","#F9DD3B","#FFFABC","#9C8431","#C5AD31","#E8D45F","#4A6B3A","#5A944A","#84C573","#0EB968","#13E67B","#87FF5E","#0C816E","#10AEA6","#13E1BE","#0F799F","#60F7F2","#BBFAF2","#28509E","#4093E4","#7DC7FF","#4D31B8","#6B50F6","#99B1FB","#4A4284","#7A71C4","#B5AEF1","#780C99","#AA38B9","#E09FF9","#CB007A","#EC1F80","#F38DA9","#9B5249","#D18078","#FAB6A4","#684634","#95682A","#DBA463","#7B6352","#9C846B","#D6B594","#D18051","#F8B277","#FFC5A5","#6D643F","#948C6B","#CDC59E","#333941","#6D758D","#B3B9D1"
-];
 
-const WPLACE_FREE_PALETTE = [
-  "#000000","#3C3C3C","#787878","#D2D2D2","#FFFFFF","#600018","#ED1C24","#FF7F27","#F6AA09","#F9DD3B","#FFFABC","#0EB968","#13E67B","#87FF5E","#0C816E","#10AEA6","#13E1BE","#60F7F2","#28509E","#4093E4","#6B50F6","#99B1FB","#780C99","#AA38B9","#E09FF9","#CB007A","#EC1F80","#F38DA9","#684634","#95682A","#F8B277"
-];
 
 type ColorMatchAlgorithm = 'oklab' | 'ciede2000' | 'cie94' | 'cie76' | 'redmean';
 
@@ -157,8 +148,8 @@ function deltaE_CIEDE2000(labA: LAB, labB: LAB): number {
   let h1p = Math.atan2(b1, a1p) * (180 / Math.PI); if (h1p < 0) h1p += 360;
   let h2p = Math.atan2(b2, a2p) * (180 / Math.PI); if (h2p < 0) h2p += 360;
 
-  let dLp = L2 - L1;
-  let dCp = C2p - C1p;
+  const dLp = L2 - L1;
+  const dCp = C2p - C1p;
   let dhp: number;
   if (C1p * C2p === 0) { dhp = 0; }
   else if (Math.abs(h2p - h1p) <= 180) { dhp = h2p - h1p; }
@@ -794,7 +785,7 @@ function kmeans(data: number[][], k: number, maxIterations = 20): Promise<{ cent
             centroids.push(tempData.splice(index, 1)[0]);
         }
 
-        let assignments = new Array(data.length);
+        const assignments = new Array(data.length);
 
         for (let iter = 0; iter < maxIterations; iter++) {
             for (let i = 0; i < data.length; i++) {
@@ -1193,7 +1184,7 @@ function applyEdgeDetection(imageData: ImageData, strengthLevel: number, _unused
   const destData = dest.data;
 
   // Convert to grayscale for edge detection
-  let gray = new Float32Array(width * height);
+  const gray = new Float32Array(width * height);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = (y * width + x) * 4;
@@ -1741,7 +1732,7 @@ function pixeloeKCentroidDownscale(imageData: ImageData, targetW: number, target
       // Simple k-means within the tile
       const k = Math.min(centroids, pixels.length);
       // Init centroids by evenly spaced sampling
-      let cents: number[][] = [];
+      const cents: number[][] = [];
       for (let i = 0; i < k; i++) {
         cents.push([...pixels[Math.floor(i * pixels.length / k)]]);
       }
@@ -2002,8 +1993,8 @@ self.onmessage = async (e: MessageEvent) => {
             const { palette, numSuggestions, preferDistinct, samplingMask, samplingMaskWidth, samplingMaskHeight } = settings;
             const suggestions = await suggestMissingColors(imageData, palette, numSuggestions || 5, preferDistinct || false, samplingMask, samplingMaskWidth, samplingMaskHeight);
             self.postMessage({ type: 'suggestions', suggestions });
-        } catch (error: any) {
-            self.postMessage({ type: 'error', message: error.message });
+        } catch (error) {
+            self.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) });
         }
         return;
     }
@@ -2178,7 +2169,7 @@ self.onmessage = async (e: MessageEvent) => {
 
         self.postMessage({ type: 'success', imageData: resizedImageData, generatedPalette });
 
-    } catch (error: any) {
-        self.postMessage({ type: 'error', message: error.message });
+    } catch (error) {
+        self.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) });
     }
 };

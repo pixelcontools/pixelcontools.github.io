@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { TUTORIAL_SEEN_KEY } from '../../hooks/useTutorialFirstVisit';
 
 export interface TutorialStep {
   /** CSS selector for the element to highlight (null = center screen) */
@@ -134,7 +135,6 @@ const MOBILE_STEPS: TutorialStep[] = [
   },
 ];
 
-const LOCALSTORAGE_KEY = 'pixelconnect_tutorial_seen';
 
 interface TutorialOverlayProps {
   isOpen: boolean;
@@ -204,7 +204,7 @@ function TutorialOverlay({ isOpen, onClose }: TutorialOverlayProps) {
   };
 
   const handleFinish = () => {
-    localStorage.setItem(LOCALSTORAGE_KEY, 'true');
+    localStorage.setItem(TUTORIAL_SEEN_KEY, 'true');
     onClose();
   };
 
@@ -398,23 +398,6 @@ function TutorialOverlay({ isOpen, onClose }: TutorialOverlayProps) {
       </div>
     </div>
   );
-}
-
-export function useTutorialFirstVisit() {
-  const [showTutorial, setShowTutorial] = useState(false);
-  const [isFirstVisit, setIsFirstVisit] = useState(false);
-
-  useEffect(() => {
-    const seen = localStorage.getItem(LOCALSTORAGE_KEY);
-    if (!seen) {
-      setIsFirstVisit(true);
-      // Small delay to let the app render first
-      const timer = setTimeout(() => setShowTutorial(true), 800);
-      return () => clearTimeout(timer);
-    }
-  }, []);
-
-  return { showTutorial, setShowTutorial, isFirstVisit };
 }
 
 export default TutorialOverlay;
