@@ -6,6 +6,7 @@ import Toolbar from './components/Toolbar/Toolbar';
 import DebugHistoryModal from './components/DebugMenu/DebugHistoryModal';
 import TextLayerModal from './components/Modals/TextLayerModal';
 import ShapeModal from './components/Modals/ShapeModal';
+import ToolModals from './components/Modals/ToolModals';
 import useCompositorStore from './store/compositorStore';
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts';
 import useAutoHistory from './hooks/useAutoHistory';
@@ -381,6 +382,9 @@ function App() {
         onClose={handleCloseShapeModal}
         existingLayer={editingShapeLayer}
       />
+
+      {/* Layer tools (BG Removal, Crop, Flip/Rotate, Pixelator, Transparency), opened through the tool store */}
+      <ToolModals />
 
       {/* Tutorial Overlay */}
       <TutorialOverlay

@@ -4,37 +4,28 @@ import PositionInputs from './PositionInputs';
 import OpacityControl from './OpacityControl';
 import ColorAnalysis from './ColorAnalysis';
 import ShapeProperties from './ShapeProperties';
-import TransparencyMaskModal from '../Modals/TransparencyMaskModal';
-import BgRemovalModal from '../Modals/BgRemovalModal';
-import PixelatorModal from '../Modals/PixelatorModal';
-import CropModal from '../Modals/CropModal';
-import FlipRotateModal from '../Modals/FlipRotateModal';
-import { useState } from 'react';
+import useToolStore from '../../store/toolStore';
 
 /**
  * Property panel component
- * Displays properties for selected layers and canvas settings
+ * Displays properties for selected layers and canvas settings.
+ * The Modify buttons open tools through the tool store; App renders the tool modals.
  */
-function PropertyPanel() {
+function PropertyPanel({ hideTitle = false }: { hideTitle?: boolean }) {
   const project = useCompositorStore((state) => state.project);
   const selectedLayerIds = useCompositorStore((state) => state.selectedLayerIds);
+  const openTool = useToolStore((state) => state.openTool);
   const selectedLayers = project.layers.filter((layer) =>
     selectedLayerIds.includes(layer.id)
   );
 
-  const [isTransparencyModalOpen, setIsTransparencyModalOpen] = useState(false);
-  const [isPixelatorModalOpen, setIsPixelatorModalOpen] = useState(false);
-  const [pixelatorLayerId, setPixelatorLayerId] = useState<string | null>(null);
-  const [isCropModalOpen, setIsCropModalOpen] = useState(false);
-  const [isFlipRotateModalOpen, setIsFlipRotateModalOpen] = useState(false);
-  const [flipRotateLayerId, setFlipRotateLayerId] = useState<string | null>(null);
-  const [isBgRemovalModalOpen, setIsBgRemovalModalOpen] = useState(false);
-
   return (
     <div className="h-full flex flex-col bg-canvas-bg overflow-hidden" data-region="property-panel">
-      <div className="px-3 py-3 border-b border-border">
-        <h2 className="text-sm font-semibold text-gray-300">Properties</h2>
-      </div>
+      {!hideTitle && (
+        <div className="px-3 py-3 border-b border-border">
+          <h2 className="text-sm font-semibold text-gray-300">Properties</h2>
+        </div>
+      )}
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto">
@@ -80,7 +71,7 @@ function PropertyPanel() {
                 <div className="flex flex-col gap-0.5" id="modify-actions">
                   <button
                     id="btn-open-transparency-modal"
-                    onClick={() => setIsTransparencyModalOpen(true)}
+                    onClick={() => openTool('transparency', selectedLayers[0].id)}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
                     aria-label="Open transparency masking"
                   >
@@ -94,7 +85,7 @@ function PropertyPanel() {
                   </button>
                   <button
                     id="btn-open-crop-modal"
-                    onClick={() => setIsCropModalOpen(true)}
+                    onClick={() => openTool('crop', selectedLayers[0].id)}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
                     aria-label="Open crop tool"
                   >
@@ -106,7 +97,7 @@ function PropertyPanel() {
                   </button>
                   <button
                     id="btn-open-flip-rotate-modal"
-                    onClick={() => { setFlipRotateLayerId(selectedLayers[0].id); setIsFlipRotateModalOpen(true); }}
+                    onClick={() => openTool('flip-rotate', selectedLayers[0].id)}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
                     aria-label="Open flip / rotate"
                   >
@@ -120,7 +111,7 @@ function PropertyPanel() {
                   </button>
                   <button
                     id="btn-open-pixelator-modal"
-                    onClick={() => { setPixelatorLayerId(selectedLayers[0].id); setIsPixelatorModalOpen(true); }}
+                    onClick={() => openTool('pixelator', selectedLayers[0].id)}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
                     aria-label="Open pixelator / resize"
                   >
@@ -134,7 +125,7 @@ function PropertyPanel() {
                   </button>
                   <button
                     id="btn-open-bg-removal-modal"
-                    onClick={() => setIsBgRemovalModalOpen(true)}
+                    onClick={() => openTool('bg-removal', selectedLayers[0].id)}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
                     aria-label="Open background removal"
                   >
@@ -150,31 +141,6 @@ function PropertyPanel() {
               </div>
             )}
 
-            {/* Modals */}
-            {selectedLayerIds.length === 1 && selectedLayers.length > 0 && (
-              <TransparencyMaskModal 
-                isOpen={isTransparencyModalOpen}
-                onClose={() => setIsTransparencyModalOpen(false)}
-                layer={selectedLayers[0]}
-              />
-            )}
-
-            {selectedLayerIds.length === 1 && selectedLayers.length > 0 && (
-              <BgRemovalModal
-                isOpen={isBgRemovalModalOpen}
-                onClose={() => setIsBgRemovalModalOpen(false)}
-                layer={selectedLayers[0]}
-              />
-            )}
-
-            {selectedLayerIds.length === 1 && selectedLayers.length > 0 && (
-              <CropModal
-                isOpen={isCropModalOpen}
-                onClose={() => setIsCropModalOpen(false)}
-                layer={selectedLayers[0]}
-              />
-            )}
-
             {/* Bulk Position Controls (if multiple layers selected) */}
             {selectedLayerIds.length > 1 && <BulkPositionControls />}
           </div>
@@ -182,31 +148,6 @@ function PropertyPanel() {
       </div>
 
       {/* Canvas Settings moved to Layer panel */}
-
-      {/* PixelatorModal — rendered outside selection guard so it survives layer deselection */}
-      {(() => {
-        const pixelatorLayer = pixelatorLayerId ? project.layers.find(l => l.id === pixelatorLayerId) : null;
-        return pixelatorLayer ? (
-          <PixelatorModal
-            isOpen={isPixelatorModalOpen}
-            onClose={() => setIsPixelatorModalOpen(false)}
-            layer={pixelatorLayer}
-          />
-        ) : null;
-      })()}
-
-      {/* FlipRotateModal — rendered outside selection guard so its on-canvas
-          preview layer can't yank the modal out from under itself */}
-      {(() => {
-        const flipRotateLayer = flipRotateLayerId ? project.layers.find(l => l.id === flipRotateLayerId) : null;
-        return flipRotateLayer ? (
-          <FlipRotateModal
-            isOpen={isFlipRotateModalOpen}
-            onClose={() => setIsFlipRotateModalOpen(false)}
-            layer={flipRotateLayer}
-          />
-        ) : null;
-      })()}
     </div>
   );
 }
