@@ -2,7 +2,21 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import DraggableModal from './DraggableModal';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
-import { removeBackground as legacyRemoveBackground } from '../../utils/imageProcessing';
+import {
+  Rect,
+  alphaOf,
+  combineAiAlpha,
+  compositePreview,
+  floodFill,
+  fullRect,
+  masksEqual,
+  nextPaint,
+  polygonCoverage,
+  readRegion,
+  regionEquals,
+  unionRect,
+  writeRegion,
+} from '../../utils/alphaMask';
 
 type Mode = 'ai' | 'click' | 'brush' | 'lasso';
 
@@ -12,17 +26,24 @@ interface BgRemovalModalProps {
   layer: Layer;
 }
 
-// ─── Helpers ────────────────────────────────────────────────────────────────
+/** Undo steps kept while the modal is open. */
+const MAX_UNDO_STEPS = 30;
+/** Byte budget for undo snapshots, so a large photo can't exhaust a phone's memory. */
+const MAX_UNDO_BYTES = 160 * 1024 * 1024;
 
-/** Convert a data-url string to a Blob */
-function dataUrlToBlob(dataUrl: string): Blob {
-  const [header, b64] = dataUrl.split(',');
-  const mime = header.match(/:(.*?);/)?.[1] || 'image/png';
-  const bytes = atob(b64);
-  const buf = new Uint8Array(bytes.length);
-  for (let i = 0; i < bytes.length; i++) buf[i] = bytes.charCodeAt(i);
-  return new Blob([buf], { type: mime });
+/**
+ * One undo step: what an edit overwrote. Applying a step restores it and
+ * returns the inverse step (used for redo).
+ */
+interface HistoryEntry {
+  /** Region of the alpha mask and its bytes before the edit. */
+  rect?: Rect;
+  mask?: Uint8Array;
+  /** Whole RGBA color buffer before the edit (only the corner-fill heatmap recolors pixels). */
+  pixels?: Uint8ClampedArray;
 }
+
+const entryBytes = (e: HistoryEntry) => (e.mask?.byteLength ?? 0) + (e.pixels?.byteLength ?? 0);
 
 /** Load an HTMLImageElement from a data-url */
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -34,113 +55,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Canvas → data-url helper */
-function canvasToDataUrl(canvas: HTMLCanvasElement): string {
-  return canvas.toDataURL('image/png');
-}
-
-// ─── Checkerboard drawing helper ────────────────────────────────────────────
-const CB_TILE = 8;
-function drawCheckerboard(ctx: CanvasRenderingContext2D, w: number, h: number) {
-  for (let y = 0; y < h; y += CB_TILE) {
-    for (let x = 0; x < w; x += CB_TILE) {
-      ctx.fillStyle = ((x / CB_TILE + y / CB_TILE) % 2 === 0) ? '#3a3a3a' : '#2a2a2a';
-      ctx.fillRect(x, y, CB_TILE, CB_TILE);
-    }
-  }
-}
-
-// ─── Click-to-Remove (flood fill from clicked point) ────────────────────────
-
-function floodFillRemove(
-  imageData: string,
-  clickX: number,
-  clickY: number,
-  tolerance: number,
-): Promise<string> {
-  return new Promise(async (resolve, reject) => {
-    try {
-      const img = await loadImage(imageData);
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const imgD = ctx.getImageData(0, 0, w, h);
-      const d = imgD.data;
-
-      const sx = Math.round(clickX);
-      const sy = Math.round(clickY);
-      if (sx < 0 || sx >= w || sy < 0 || sy >= h) { resolve(imageData); return; }
-
-      const baseIdx = (sy * w + sx) * 4;
-      const baseR = d[baseIdx], baseG = d[baseIdx + 1], baseB = d[baseIdx + 2];
-
-      const visited = new Uint8Array(w * h);
-      const queue: number[] = [sx, sy]; // flat pairs
-
-      const tolSq = tolerance * tolerance;
-
-      while (queue.length > 0) {
-        const qy = queue.pop()!;
-        const qx = queue.pop()!;
-        const idx = qy * w + qx;
-        if (visited[idx]) continue;
-        visited[idx] = 1;
-
-        const pi = idx * 4;
-        const dr = d[pi] - baseR;
-        const dg = d[pi + 1] - baseG;
-        const db = d[pi + 2] - baseB;
-        if (dr * dr + dg * dg + db * db <= tolSq) {
-          d[pi + 3] = 0; // make transparent
-          if (qx > 0) queue.push(qx - 1, qy);
-          if (qx < w - 1) queue.push(qx + 1, qy);
-          if (qy > 0) queue.push(qx, qy - 1);
-          if (qy < h - 1) queue.push(qx, qy + 1);
-        }
-      }
-
-      ctx.putImageData(imgD, 0, 0);
-      resolve(canvasToDataUrl(canvas));
-    } catch (e) { reject(e); }
-  });
-}
-
-// ─── Alpha mask helpers for brush mode ──────────────────────────────────────
-
-/** 
- * Build an alpha mask from workingImage.
- * Returns Uint8Array of length w*h with alpha values.
- */
-async function buildAlphaMask(src: string, w: number, h: number): Promise<Uint8Array> {
-  const img = await loadImage(src);
-  const cvs = document.createElement('canvas');
-  cvs.width = w; cvs.height = h;
-  const ctx = cvs.getContext('2d')!;
-  ctx.drawImage(img, 0, 0);
-  const data = ctx.getImageData(0, 0, w, h).data;
-  const mask = new Uint8Array(w * h);
-  for (let i = 0; i < mask.length; i++) mask[i] = data[i * 4 + 3];
-  return mask;
-}
-
-/** Render originalImage with an alpha mask to produce a data-url */
-async function applyAlphaMask(originalSrc: string, alphaMask: Uint8Array, w: number, h: number): Promise<string> {
-  const img = await loadImage(originalSrc);
-  const cvs = document.createElement('canvas');
-  cvs.width = w; cvs.height = h;
-  const ctx = cvs.getContext('2d')!;
-  ctx.drawImage(img, 0, 0);
-  const imgData = ctx.getImageData(0, 0, w, h);
-  for (let i = 0; i < alphaMask.length; i++) {
-    imgData.data[i * 4 + 3] = alphaMask[i];
-  }
-  ctx.putImageData(imgData, 0, 0);
-  return canvasToDataUrl(cvs);
-}
+const errorMessage = (err: unknown) => (err instanceof Error ? err.message : 'Unknown error');
 
 // ─── Component ──────────────────────────────────────────────────────────────
 
@@ -156,45 +71,28 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const [errorText, setErrorText] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
 
-  // The working copy of the image (modified by each operation — clean, no checkerboard)
-  const [workingImage, setWorkingImage] = useState<string | null>(null);
-  // Original image for reset & brush-restore
-  const [originalImage, setOriginalImage] = useState<string | null>(null);
+  // Decoded image. Large buffers live in refs so edits don't re-render React.
+  // Colors are decoded once; every tool edits only the alpha mask.
+  const origPixelsRef = useRef<Uint8ClampedArray | null>(null); // RGBA as decoded on open
+  const pixelsRef = useRef<Uint8ClampedArray | null>(null); // working colors (=== orig unless the heatmap recolored)
+  const origAlphaRef = useRef<Uint8Array | null>(null);
+  const maskRef = useRef<Uint8Array | null>(null);
+  const previewRef = useRef<ImageData | null>(null); // composite over the checkerboard
+  const [imgDim, setImgDim] = useState<{ w: number; h: number } | null>(null);
 
-  // Alpha mask for brush mode — tracks what's visible (255) or erased (0)
-  const alphaMaskRef = useRef<Uint8Array | null>(null);
-
-  // Undo / redo history
-  const undoStackRef = useRef<string[]>([]);
-  const redoStackRef = useRef<string[]>([]);
+  // Undo / redo history (capped)
+  const undoRef = useRef<HistoryEntry[]>([]);
+  const redoRef = useRef<HistoryEntry[]>([]);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const [hasChanges, setHasChanges] = useState(false);
 
-  /** Push current workingImage onto the undo stack before a destructive change */
-  const pushUndo = useCallback((currentImage: string) => {
-    undoStackRef.current.push(currentImage);
-    redoStackRef.current = []; // clear redo on new action
-    setCanUndo(true);
-    setCanRedo(false);
-  }, []);
-
-  const handleUndo = useCallback(() => {
-    if (undoStackRef.current.length === 0 || !workingImage) return;
-    redoStackRef.current.push(workingImage);
-    const prev = undoStackRef.current.pop()!;
-    setWorkingImage(prev);
-    setCanUndo(undoStackRef.current.length > 0);
-    setCanRedo(true);
-  }, [workingImage]);
-
-  const handleRedo = useCallback(() => {
-    if (redoStackRef.current.length === 0 || !workingImage) return;
-    undoStackRef.current.push(workingImage);
-    const next = redoStackRef.current.pop()!;
-    setWorkingImage(next);
-    setCanRedo(redoStackRef.current.length > 0);
-    setCanUndo(true);
-  }, [workingImage]);
+  // AI: the last matte is kept so the edge threshold can be re-applied without re-running the model
+  const [crispEdges, setCrispEdges] = useState(true);
+  const [edgeThreshold, setEdgeThreshold] = useState(128);
+  const crispRef = useRef(crispEdges);
+  const thresholdRef = useRef(edgeThreshold);
+  const lastAiRef = useRef<{ ai: Uint8Array; base: Uint8Array; entry: HistoryEntry } | null>(null);
 
   // Click-to-remove tolerance
   const [tolerance, setTolerance] = useState(30);
@@ -205,13 +103,13 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const [brushSize, setBrushSize] = useState(16);
   const [brushMode, setBrushMode] = useState<'erase' | 'restore'>('erase');
   const [isBrushing, setIsBrushing] = useState(false);
+  const strokeRef = useRef<{ snapshot: Uint8Array; dirty: Rect | null } | null>(null);
 
   // Pan & zoom
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
-  const [imgDim, setImgDim] = useState<{ w: number; h: number } | null>(null);
 
   // Refs
   const containerRef = useRef<HTMLDivElement>(null);
@@ -220,31 +118,156 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const lastBrushPosRef = useRef<{ x: number; y: number } | null>(null);
   const hasInitialFitRef = useRef(false);
   const brushCursorRef = useRef<HTMLDivElement>(null);
-  const origImageDataRef = useRef<ImageData | null>(null);
 
   // Lasso state
   const [isLassoing, setIsLassoing] = useState(false);
   const lassoPointsRef = useRef<{ x: number; y: number }[]>([]);
   const [lassoMode, setLassoMode] = useState<'erase' | 'restore'>('erase');
 
-  // ─── Init when modal opens ────────────────────────────────────────────
+  // ─── Decode the layer when the modal opens ────────────────────────────
   useEffect(() => {
-    if (isOpen && layer?.imageData) {
-      setWorkingImage(layer.imageData);
-      setOriginalImage(layer.imageData);
-      setErrorText(null);
-      setStatusText(null);
-      setDownloadProgress(null);
-      setMakeHeatmap(false);
-      setPan({ x: 0, y: 0 });
-      alphaMaskRef.current = null;
-      undoStackRef.current = [];
-      redoStackRef.current = [];
-      setCanUndo(false);
-      setCanRedo(false);
-      hasInitialFitRef.current = false;
-    }
+    if (!isOpen || !layer?.imageData) return;
+    let cancelled = false;
+    setErrorText(null);
+    setStatusText(null);
+    setDownloadProgress(null);
+    setMakeHeatmap(false);
+    setPan({ x: 0, y: 0 });
+    undoRef.current = [];
+    redoRef.current = [];
+    lastAiRef.current = null;
+    strokeRef.current = null;
+    setCanUndo(false);
+    setCanRedo(false);
+    setHasChanges(false);
+    hasInitialFitRef.current = false;
+    setImgDim(null);
+
+    (async () => {
+      try {
+        const img = await loadImage(layer.imageData);
+        if (cancelled) return;
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const cvs = document.createElement('canvas');
+        cvs.width = w;
+        cvs.height = h;
+        const ctx = cvs.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('Canvas 2D is unavailable');
+        ctx.drawImage(img, 0, 0);
+        const pixels = ctx.getImageData(0, 0, w, h).data;
+        origPixelsRef.current = pixels;
+        pixelsRef.current = pixels;
+        origAlphaRef.current = alphaOf(pixels, w * h);
+        maskRef.current = origAlphaRef.current.slice();
+        previewRef.current = new ImageData(w, h);
+        setImgDim({ w, h });
+      } catch (err) {
+        if (!cancelled) setErrorText(`Could not read this layer's image: ${errorMessage(err)}`);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, layer?.imageData]);
+
+  // Release the buffers when the modal closes
+  useEffect(() => {
+    if (isOpen) return;
+    origPixelsRef.current = null;
+    pixelsRef.current = null;
+    origAlphaRef.current = null;
+    maskRef.current = null;
+    previewRef.current = null;
+    undoRef.current = [];
+    redoRef.current = [];
+    lastAiRef.current = null;
+  }, [isOpen]);
+
+  // ─── Preview rendering ────────────────────────────────────────────────
+  /** Re-composite a region (default: everything) and push it to the preview canvas. */
+  const renderPreview = useCallback((rect?: Rect) => {
+    const cvs = canvasRef.current;
+    const pixels = pixelsRef.current;
+    const mask = maskRef.current;
+    const preview = previewRef.current;
+    if (!cvs || !pixels || !mask || !preview) return;
+    const r = rect ?? fullRect(preview.width, preview.height);
+    compositePreview(pixels, mask, preview.data, preview.width, r);
+    const ctx = cvs.getContext('2d');
+    if (!ctx) return;
+    ctx.putImageData(preview, 0, 0, r.x, r.y, r.w, r.h);
+  }, []);
+
+  useEffect(() => {
+    const cvs = canvasRef.current;
+    if (!imgDim || !cvs) return;
+    cvs.width = imgDim.w;
+    cvs.height = imgDim.h;
+    renderPreview();
+  }, [imgDim, renderPreview]);
+
+  /** Apply/Reset are enabled when the mask or the colors differ from the original. */
+  const refreshChanged = useCallback(() => {
+    const mask = maskRef.current;
+    const orig = origAlphaRef.current;
+    setHasChanges(!!mask && !!orig && (pixelsRef.current !== origPixelsRef.current || !masksEqual(mask, orig)));
+  }, []);
+
+  // ─── History ──────────────────────────────────────────────────────────
+  const pushHistory = useCallback((entry: HistoryEntry) => {
+    const undo = undoRef.current;
+    undo.push(entry);
+    let bytes = undo.reduce((sum, e) => sum + entryBytes(e), 0);
+    while (undo.length > MAX_UNDO_STEPS || (bytes > MAX_UNDO_BYTES && undo.length > 1)) {
+      bytes -= entryBytes(undo.shift()!);
+    }
+    redoRef.current = [];
+    setCanUndo(true);
+    setCanRedo(false);
+  }, []);
+
+  /** Restore what `entry` saved and return the step that undoes the restore. */
+  const swapEntry = useCallback((entry: HistoryEntry): HistoryEntry => {
+    const mask = maskRef.current;
+    const preview = previewRef.current;
+    const inverse: HistoryEntry = {};
+    if (!mask || !preview) return inverse;
+    let dirty: Rect | null = null;
+    if (entry.rect && entry.mask) {
+      inverse.rect = entry.rect;
+      inverse.mask = readRegion(mask, preview.width, entry.rect);
+      writeRegion(mask, preview.width, entry.rect, entry.mask);
+      dirty = entry.rect;
+    }
+    if (entry.pixels && pixelsRef.current) {
+      inverse.pixels = pixelsRef.current;
+      pixelsRef.current = entry.pixels;
+      dirty = fullRect(preview.width, preview.height);
+    }
+    if (dirty) renderPreview(dirty);
+    return inverse;
+  }, [renderPreview]);
+
+  const handleUndo = useCallback(() => {
+    if (isProcessing) return;
+    const entry = undoRef.current.pop();
+    if (!entry) return;
+    redoRef.current.push(swapEntry(entry));
+    setCanUndo(undoRef.current.length > 0);
+    setCanRedo(true);
+    refreshChanged();
+  }, [isProcessing, swapEntry, refreshChanged]);
+
+  const handleRedo = useCallback(() => {
+    if (isProcessing) return;
+    const entry = redoRef.current.pop();
+    if (!entry) return;
+    undoRef.current.push(swapEntry(entry));
+    setCanRedo(redoRef.current.length > 0);
+    setCanUndo(true);
+    refreshChanged();
+  }, [isProcessing, swapEntry, refreshChanged]);
 
   // ─── Keyboard shortcuts (scoped to modal) ─────────────────────────────
   useEffect(() => {
@@ -266,34 +289,6 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     return () => window.removeEventListener('keydown', handler, true);
   }, [isOpen, handleUndo, handleRedo]);
 
-  // ─── Draw the working image onto the preview canvas ───────────────────
-  const drawPreview = useCallback(async () => {
-    const cvs = canvasRef.current;
-    if (!cvs || !workingImage) return;
-    try {
-      const img = await loadImage(workingImage);
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
-      cvs.width = w;
-      cvs.height = h;
-      setImgDim({ w, h });
-      const ctx = cvs.getContext('2d')!;
-      drawCheckerboard(ctx, w, h);
-      ctx.drawImage(img, 0, 0);
-    } catch { /* ignore */ }
-  }, [workingImage]);
-
-  useEffect(() => { drawPreview(); }, [drawPreview]);
-
-  // Rebuild alpha mask when workingImage changes
-  useEffect(() => {
-    if (workingImage && imgDim) {
-      buildAlphaMask(workingImage, imgDim.w, imgDim.h).then(mask => {
-        alphaMaskRef.current = mask;
-      });
-    }
-  }, [workingImage, imgDim]);
-
   // Hide brush cursor when leaving brush mode
   useEffect(() => {
     if (mode !== 'brush' && brushCursorRef.current) {
@@ -301,7 +296,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     }
   }, [mode]);
 
-  // Fit zoom only on initial open (not on every working image change)
+  // Fit zoom only on initial open (not on every edit)
   useEffect(() => {
     if (imgDim && containerRef.current && !hasInitialFitRef.current) {
       const cw = containerRef.current.clientWidth;
@@ -340,7 +335,10 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
 
   // ─── AI Auto-Remove ───────────────────────────────────────────────────
   const handleAiRemove = async () => {
-    if (!workingImage) return;
+    const pixels = pixelsRef.current;
+    const mask = maskRef.current;
+    if (!pixels || !mask || !imgDim) return;
+    const { w, h } = imgDim;
     setIsProcessing(true);
     setErrorText(null);
     setStatusText('Loading AI model (first run downloads ~40 MB)...');
@@ -351,53 +349,128 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
 
       setStatusText('Processing image...');
 
-      const blob = dataUrlToBlob(workingImage);
-      pushUndo(workingImage);
-      const resultBlob: Blob = await aiRemoveBackground(blob, {
-        model: 'isnet_quint8',
-        output: { format: 'image/png', quality: 1 },
-        progress: (key: string, current: number, total: number) => {
-          if (total > 0) {
-            const pct = Math.round((current / total) * 100);
-            setDownloadProgress(pct);
-            if (key.includes('onnx') || key.includes('model')) {
-              setStatusText(`Downloading model... ${pct}%`);
-            } else {
-              setStatusText(`Processing... ${pct}%`);
+      // Hand the model raw RGBA and ask for raw RGBA back. That skips the
+      // library's PNG decode and encode: colors never round-trip, and it never
+      // calls OffscreenCanvas.convertToBlob, which older Safari doesn't have.
+      const input = new Uint8ClampedArray(pixels);
+      for (let i = 0; i < w * h; i++) input[i * 4 + 3] = mask[i];
+      const resultBlob: Blob = await aiRemoveBackground(
+        new Blob([input], { type: `image/x-rgba8;width=${w};height=${h}` }),
+        {
+          model: 'isnet_quint8',
+          output: { format: 'image/x-rgba8' },
+          progress: (key: string, current: number, total: number) => {
+            if (total > 0) {
+              const pct = Math.round((current / total) * 100);
+              setDownloadProgress(pct);
+              if (key.includes('onnx') || key.includes('model')) {
+                setStatusText(`Downloading model... ${pct}%`);
+              } else {
+                setStatusText(`Processing... ${pct}%`);
+              }
             }
-          }
+          },
         },
-      });
+      );
+      const out = new Uint8Array(await resultBlob.arrayBuffer());
+      if (out.length !== w * h * 4) throw new Error(`Unexpected AI result size (${out.length} bytes)`);
+      const liveMask = maskRef.current;
+      if (!liveMask) return; // modal closed while the model ran
 
-      const reader = new FileReader();
-      reader.onload = () => {
-        setWorkingImage(reader.result as string);
-        setStatusText(null);
-        setDownloadProgress(null);
-        setIsProcessing(false);
-      };
-      reader.readAsDataURL(resultBlob);
-    } catch (err: any) {
+      const ai = new Uint8Array(w * h);
+      for (let i = 0; i < ai.length; i++) ai[i] = out[i * 4 + 3];
+      const base = liveMask.slice();
+      // Undo is pushed only now that a result exists, so a failed run leaves no step behind.
+      const entry: HistoryEntry = { rect: fullRect(w, h), mask: base };
+      combineAiAlpha(base, ai, liveMask, crispRef.current, thresholdRef.current);
+      pushHistory(entry);
+      lastAiRef.current = { ai, base, entry };
+      renderPreview();
+      refreshChanged();
+    } catch (err) {
       console.error('AI BG removal failed:', err);
-      setErrorText(`AI background removal failed to load: ${err?.message || 'Unknown error'}. Try the Click or Brush tools instead.`);
+      setErrorText(`AI background removal failed to load: ${errorMessage(err)}. Try the Click or Brush tools instead.`);
+    } finally {
       setStatusText(null);
       setDownloadProgress(null);
       setIsProcessing(false);
     }
   };
 
+  // Re-apply the last AI matte when Crisp edges or the threshold changes,
+  // as long as nothing else was done after the AI run.
+  useEffect(() => {
+    crispRef.current = crispEdges;
+    thresholdRef.current = edgeThreshold;
+    const last = lastAiRef.current;
+    const mask = maskRef.current;
+    if (!last || !mask) return;
+    if (undoRef.current[undoRef.current.length - 1] !== last.entry) return;
+    combineAiAlpha(last.base, last.ai, mask, crispEdges, edgeThreshold);
+    renderPreview();
+    refreshChanged();
+  }, [crispEdges, edgeThreshold, renderPreview, refreshChanged]);
+
+  // ─── Flood fills ──────────────────────────────────────────────────────
+  /** Make every filled pixel transparent; returns the undo step, or null if nothing changed. */
+  const clearFilled = (filled: Uint8Array, bounds: Rect): HistoryEntry | null => {
+    const mask = maskRef.current;
+    if (!mask || !imgDim) return null;
+    const { w } = imgDim;
+    const before = readRegion(mask, w, bounds);
+    let changed = false;
+    for (let y = bounds.y; y < bounds.y + bounds.h; y++) {
+      for (let x = bounds.x; x < bounds.x + bounds.w; x++) {
+        const i = y * w + x;
+        if (filled[i] && mask[i] !== 0) {
+          mask[i] = 0;
+          changed = true;
+        }
+      }
+    }
+    return changed ? { rect: bounds, mask: before } : null;
+  };
+
   // ─── Legacy Corner Flood-Fill (kept as option under click mode) ───────
   const handleLegacyRemove = async () => {
-    if (!workingImage) return;
+    const pixels = pixelsRef.current;
+    const mask = maskRef.current;
+    if (!pixels || !mask || !imgDim) return;
+    const { w, h } = imgDim;
     setIsProcessing(true);
     setErrorText(null);
     setStatusText('Processing...');
+    await nextPaint();
     try {
-      pushUndo(workingImage);
-      const result = await legacyRemoveBackground(workingImage, tolerance, makeHeatmap);
-      setWorkingImage(result);
-    } catch (err: any) {
-      setErrorText(`Corner flood-fill failed: ${err?.message || 'Unknown error'}`);
+      // Seeds: a 3x3 block in each corner, each with its own reference color
+      const seeds: { x: number; y: number }[] = [];
+      for (const [cx, cy] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) {
+        for (let y = Math.max(0, cy - 1); y <= Math.min(h - 1, cy + 1); y++) {
+          for (let x = Math.max(0, cx - 1); x <= Math.min(w - 1, cx + 1); x++) seeds.push({ x, y });
+        }
+      }
+      const { filled, bounds } = floodFill(pixels, mask, w, h, seeds, tolerance);
+      const entry: HistoryEntry = (bounds && clearFilled(filled, bounds)) || {};
+      if (makeHeatmap) {
+        // Heatmap: paint every kept pixel solid red
+        const recolored = new Uint8ClampedArray(pixels);
+        for (let i = 0; i < w * h; i++) {
+          if (!filled[i] && mask[i] > 0) {
+            recolored[i * 4] = 255;
+            recolored[i * 4 + 1] = 0;
+            recolored[i * 4 + 2] = 0;
+          }
+        }
+        entry.pixels = pixels;
+        pixelsRef.current = recolored;
+      }
+      if (entry.mask || entry.pixels) {
+        pushHistory(entry);
+        renderPreview();
+        refreshChanged();
+      }
+    } catch (err) {
+      setErrorText(`Corner flood-fill failed: ${errorMessage(err)}`);
     } finally {
       setIsProcessing(false);
       setStatusText(null);
@@ -406,7 +479,9 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
 
   // ─── Click-to-Remove handler ──────────────────────────────────────────
   const handleCanvasClick = async (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (mode !== 'click' || isProcessing || !workingImage || !canvasRef.current) return;
+    const pixels = pixelsRef.current;
+    const mask = maskRef.current;
+    if (mode !== 'click' || isProcessing || !pixels || !mask || !imgDim || !canvasRef.current) return;
 
     const rect = canvasRef.current.getBoundingClientRect();
     const scaleX = canvasRef.current.width / rect.width;
@@ -416,12 +491,17 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
 
     setIsProcessing(true);
     setStatusText('Removing region...');
+    await nextPaint();
     try {
-      pushUndo(workingImage);
-      const result = await floodFillRemove(workingImage, cx, cy, tolerance);
-      setWorkingImage(result);
-    } catch (err: any) {
-      setErrorText(`Click removal failed: ${err?.message || 'Unknown error'}`);
+      const { filled, bounds } = floodFill(pixels, mask, imgDim.w, imgDim.h, [{ x: cx, y: cy }], tolerance);
+      const entry = bounds ? clearFilled(filled, bounds) : null;
+      if (entry && bounds) {
+        pushHistory(entry);
+        renderPreview(bounds);
+        refreshChanged();
+      }
+    } catch (err) {
+      setErrorText(`Click removal failed: ${errorMessage(err)}`);
     } finally {
       setIsProcessing(false);
       setStatusText(null);
@@ -441,77 +521,35 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     };
   };
 
-  /** Paint one brush dab onto the alpha mask (does NOT redraw canvas) */
-  const paintBrushMask = (x: number, y: number, mask: Uint8Array, w: number, h: number, eraseVal: number): { x0: number; y0: number; x1: number; y1: number } => {
+  /** Paint one brush dab onto the alpha mask; returns the touched rectangle. */
+  const paintBrushMask = (x: number, y: number, mask: Uint8Array, w: number, h: number, value: number): Rect | null => {
     const radius = brushSize / 2;
     const rSq = radius * radius;
     const x0 = Math.max(0, Math.floor(x - radius));
     const y0 = Math.max(0, Math.floor(y - radius));
     const x1 = Math.min(w - 1, Math.ceil(x + radius));
     const y1 = Math.min(h - 1, Math.ceil(y + radius));
+    if (x1 < x0 || y1 < y0) return null;
 
     for (let py = y0; py <= y1; py++) {
       for (let px = x0; px <= x1; px++) {
         const dx = px - x, dy = py - y;
         if (dx * dx + dy * dy <= rSq) {
-          mask[py * w + px] = eraseVal;
+          // Restore brings back the image's original alpha
+          mask[py * w + px] = value === 0 ? 0 : origAlphaRef.current![py * w + px];
         }
       }
     }
-    return { x0, y0, x1, y1 };
+    return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   };
 
-  /** Composite a dirty rect region onto the canvas from cached pixel data */
-  const compositeRegion = (x0: number, y0: number, x1: number, y1: number) => {
-    const cvs = canvasRef.current;
-    const mask = alphaMaskRef.current;
-    const origData = origImageDataRef.current;
-    if (!cvs || !mask || !origData || !imgDim) return;
-    const { w } = imgDim;
-    const ctx = cvs.getContext('2d')!;
-    const origPx = origData.data;
-
-    const regionW = x1 - x0 + 1;
-    const regionH = y1 - y0 + 1;
-    const compData = ctx.getImageData(x0, y0, regionW, regionH);
-    const cd = compData.data;
-
-    for (let ry = 0; ry < regionH; ry++) {
-      const globalY = y0 + ry;
-      const rowOffset = globalY * w;
-      for (let rx = 0; rx < regionW; rx++) {
-        const globalX = x0 + rx;
-        const alpha = mask[rowOffset + globalX];
-        const pi = (ry * regionW + rx) * 4;
-
-        if (alpha === 0) {
-          const isLight = (Math.floor(globalX / CB_TILE) + Math.floor(globalY / CB_TILE)) % 2 === 0;
-          const c = isLight ? 0x3a : 0x2a;
-          cd[pi] = c; cd[pi + 1] = c; cd[pi + 2] = c; cd[pi + 3] = 255;
-        } else {
-          const oi = (globalY * w + globalX) * 4;
-          cd[pi] = origPx[oi]; cd[pi + 1] = origPx[oi + 1]; cd[pi + 2] = origPx[oi + 2]; cd[pi + 3] = 255;
-        }
-      }
-    }
-    ctx.putImageData(compData, x0, y0);
-  };
-
-  /** Paint one brush dab onto the alpha mask and the canvas */
-  const paintBrush = (x: number, y: number) => {
-    const mask = alphaMaskRef.current;
-    if (!mask || !imgDim) return;
+  /** Paint dabs from `from` to `to`, then refresh the touched area. */
+  const paintSegment = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    const mask = maskRef.current;
+    const stroke = strokeRef.current;
+    if (!mask || !imgDim || !stroke) return;
     const { w, h } = imgDim;
-    const eraseVal = brushMode === 'erase' ? 0 : 255;
-    const { x0, y0, x1, y1 } = paintBrushMask(x, y, mask, w, h, eraseVal);
-    compositeRegion(x0, y0, x1, y1);
-  };
-
-  const interpolateBrush = (from: { x: number; y: number }, to: { x: number; y: number }) => {
-    const mask = alphaMaskRef.current;
-    if (!mask || !imgDim) return;
-    const { w, h } = imgDim;
-    const eraseVal = brushMode === 'erase' ? 0 : 255;
+    const value = brushMode === 'erase' ? 0 : 255;
 
     const dx = to.x - from.x;
     const dy = to.y - from.y;
@@ -519,53 +557,28 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     const step = Math.max(1, brushSize / 4);
     const steps = Math.ceil(dist / step);
 
-    // Accumulate dirty rect across all dabs
-    let dirtyX0 = Infinity, dirtyY0 = Infinity, dirtyX1 = -Infinity, dirtyY1 = -Infinity;
+    // Accumulate the dirty rect across all dabs, then composite once
+    let dirty: Rect | null = null;
     for (let i = 0; i <= steps; i++) {
       const t = steps === 0 ? 0 : i / steps;
-      const rect = paintBrushMask(from.x + dx * t, from.y + dy * t, mask, w, h, eraseVal);
-      dirtyX0 = Math.min(dirtyX0, rect.x0);
-      dirtyY0 = Math.min(dirtyY0, rect.y0);
-      dirtyX1 = Math.max(dirtyX1, rect.x1);
-      dirtyY1 = Math.max(dirtyY1, rect.y1);
+      dirty = unionRect(dirty, paintBrushMask(from.x + dx * t, from.y + dy * t, mask, w, h, value));
     }
-    // Single composite pass for the entire stroke segment
-    if (dirtyX0 <= dirtyX1 && dirtyY0 <= dirtyY1) {
-      compositeRegion(dirtyX0, dirtyY0, dirtyX1, dirtyY1);
+    if (dirty) {
+      stroke.dirty = unionRect(stroke.dirty, dirty);
+      renderPreview(dirty);
     }
   };
 
-  // Cache original image AND its pixel data for brush performance
-  useEffect(() => {
-    if (originalImage) {
-      const img = new Image();
-      img.onload = () => {
-        (window as any).__bgRemovalOrigImg = img;
-        // Pre-cache pixel data so paintBrush never creates temp canvases
-        const cvs = document.createElement('canvas');
-        cvs.width = img.naturalWidth;
-        cvs.height = img.naturalHeight;
-        const ctx = cvs.getContext('2d')!;
-        ctx.drawImage(img, 0, 0);
-        origImageDataRef.current = ctx.getImageData(0, 0, img.naturalWidth, img.naturalHeight);
-      };
-      img.src = originalImage;
-    }
-    return () => {
-      delete (window as any).__bgRemovalOrigImg;
-      origImageDataRef.current = null;
-    };
-  }, [originalImage]);
-
   const handleBrushDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (mode !== 'brush' || isProcessing) return;
+    if (mode !== 'brush' || isProcessing || !maskRef.current) return;
     if (e.button !== 0) return; // left-click only
     e.preventDefault();
     const pos = getImageCoords(e);
     if (!pos) return;
     setIsBrushing(true);
+    strokeRef.current = { snapshot: maskRef.current.slice(), dirty: null };
     lastBrushPosRef.current = pos;
-    paintBrush(pos.x, pos.y);
+    paintSegment(pos, pos);
   };
 
   const handleBrushMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -573,29 +586,40 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     const pos = getImageCoords(e);
     if (!pos) return;
     if (lastBrushPosRef.current) {
-      interpolateBrush(lastBrushPosRef.current, pos);
+      paintSegment(lastBrushPosRef.current, pos);
     }
     lastBrushPosRef.current = pos;
   };
 
+  /** Finish a stroke: record one undo step covering everything it touched. */
+  const commitBrushStroke = () => {
+    const stroke = strokeRef.current;
+    strokeRef.current = null;
+    const mask = maskRef.current;
+    if (!stroke || !stroke.dirty || !mask || !imgDim) return;
+    const before = readRegion(stroke.snapshot, imgDim.w, stroke.dirty);
+    if (regionEquals(mask, imgDim.w, stroke.dirty, before)) return; // stroke changed nothing
+    pushHistory({ rect: stroke.dirty, mask: before });
+    refreshChanged();
+  };
+
   const handleBrushUp = () => {
     if (isBrushing && mode === 'brush') {
-      // Commit brush strokes: apply alpha mask to produce new workingImage
-      commitBrushStrokes();
+      commitBrushStroke();
     }
     setIsBrushing(false);
     lastBrushPosRef.current = null;
   };
 
-  const commitBrushStrokes = async () => {
-    const mask = alphaMaskRef.current;
-    if (!mask || !originalImage || !imgDim || !workingImage) return;
-    pushUndo(workingImage);
-    const result = await applyAlphaMask(originalImage, mask, imgDim.w, imgDim.h);
-    setWorkingImage(result);
+  // ─── Lasso handlers ───────────────────────────────────────────────────
+  const clearLassoOverlay = () => {
+    const overlay = overlayCanvasRef.current;
+    if (overlay) {
+      const ctx = overlay.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, overlay.width, overlay.height);
+    }
   };
 
-  // ─── Lasso handlers ───────────────────────────────────────────────────
   const drawLassoOverlay = () => {
     const overlay = overlayCanvasRef.current;
     const cvs = canvasRef.current;
@@ -641,59 +665,37 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     drawLassoOverlay();
   };
 
-  const handleLassoUp = async () => {
+  const handleLassoUp = () => {
     if (!isLassoing || mode !== 'lasso') return;
     setIsLassoing(false);
     const pts = lassoPointsRef.current;
-    if (pts.length < 3 || !imgDim || !workingImage || !originalImage) {
-      lassoPointsRef.current = [];
-      // Clear overlay
-      const overlay = overlayCanvasRef.current;
-      if (overlay) {
-        const ctx = overlay.getContext('2d');
-        if (ctx) ctx.clearRect(0, 0, overlay.width, overlay.height);
-      }
-      return;
-    }
+    lassoPointsRef.current = [];
+    clearLassoOverlay();
+    const mask = maskRef.current;
+    const origAlpha = origAlphaRef.current;
+    if (pts.length < 3 || !imgDim || !mask || !origAlpha) return;
 
     const { w, h } = imgDim;
-    const mask = alphaMaskRef.current;
-    if (!mask) return;
-
-    // Build a filled polygon mask using an offscreen canvas
-    const polyCvs = document.createElement('canvas');
-    polyCvs.width = w;
-    polyCvs.height = h;
-    const polyCtx = polyCvs.getContext('2d')!;
-    polyCtx.beginPath();
-    polyCtx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) {
-      polyCtx.lineTo(pts[i].x, pts[i].y);
-    }
-    polyCtx.closePath();
-    polyCtx.fillStyle = '#fff';
-    polyCtx.fill();
-    const polyData = polyCtx.getImageData(0, 0, w, h).data;
-
-    // Apply to alpha mask
-    const val = lassoMode === 'erase' ? 0 : 255;
-    for (let i = 0; i < w * h; i++) {
-      if (polyData[i * 4 + 3] > 0) {
-        mask[i] = val;
+    const poly = polygonCoverage(pts, w, h);
+    if (!poly) return;
+    const { rect, coverage } = poly;
+    const before = readRegion(mask, w, rect);
+    let changed = false;
+    for (let ry = 0; ry < rect.h; ry++) {
+      for (let rx = 0; rx < rect.w; rx++) {
+        if (coverage[ry * rect.w + rx] === 0) continue;
+        const i = (rect.y + ry) * w + rect.x + rx;
+        const value = lassoMode === 'erase' ? 0 : origAlpha[i];
+        if (mask[i] !== value) {
+          mask[i] = value;
+          changed = true;
+        }
       }
     }
-
-    pushUndo(workingImage);
-    const result = await applyAlphaMask(originalImage, mask, w, h);
-    setWorkingImage(result);
-
-    lassoPointsRef.current = [];
-    // Clear overlay
-    const overlay = overlayCanvasRef.current;
-    if (overlay) {
-      const ctx = overlay.getContext('2d');
-      if (ctx) ctx.clearRect(0, 0, overlay.width, overlay.height);
-    }
+    if (!changed) return;
+    pushHistory({ rect, mask: before });
+    renderPreview(rect);
+    refreshChanged();
   };
 
   // ─── Pan handlers (middle-click or right-click) ───────────────────────
@@ -779,8 +781,20 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
 
   // ─── Apply final result ───────────────────────────────────────────────
   const handleApply = () => {
-    if (!workingImage || workingImage === originalImage) return;
-    updateLayer(layer.id, { imageData: workingImage });
+    const pixels = pixelsRef.current;
+    const mask = maskRef.current;
+    if (!pixels || !mask || !imgDim || !hasChanges) return;
+    // Encode once: original colors + edited alpha
+    const out = new ImageData(imgDim.w, imgDim.h);
+    out.data.set(pixels);
+    for (let i = 0; i < mask.length; i++) out.data[i * 4 + 3] = mask[i];
+    const cvs = document.createElement('canvas');
+    cvs.width = imgDim.w;
+    cvs.height = imgDim.h;
+    const ctx = cvs.getContext('2d');
+    if (!ctx) return;
+    ctx.putImageData(out, 0, 0);
+    updateLayer(layer.id, { imageData: cvs.toDataURL('image/png') });
     // Auto-crop canvas when there's only one layer
     if (layers.length === 1) {
       setTimeout(() => { cropCanvasToLayers(); window.fitCanvasToScreen?.(); }, 50);
@@ -790,13 +804,20 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
 
   // ─── Reset to original ────────────────────────────────────────────────
   const handleReset = () => {
-    if (originalImage && workingImage) {
-      pushUndo(workingImage);
-      setWorkingImage(originalImage);
-      setErrorText(null);
-      setStatusText(null);
-      alphaMaskRef.current = null;
+    const mask = maskRef.current;
+    const origAlpha = origAlphaRef.current;
+    if (!mask || !origAlpha || !imgDim || !hasChanges) return;
+    const entry: HistoryEntry = { rect: fullRect(imgDim.w, imgDim.h), mask: mask.slice() };
+    if (pixelsRef.current && pixelsRef.current !== origPixelsRef.current) {
+      entry.pixels = pixelsRef.current;
+      pixelsRef.current = origPixelsRef.current;
     }
+    mask.set(origAlpha);
+    pushHistory(entry);
+    setErrorText(null);
+    setStatusText(null);
+    renderPreview();
+    refreshChanged();
   };
 
   // ─── Cursor style ─────────────────────────────────────────────────────
@@ -822,6 +843,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
           ]).map(({ key, label }) => (
             <button
               key={key}
+              data-mode={key}
               onClick={() => setMode(key)}
               className={`flex-1 px-3 py-2.5 text-xs font-medium transition-colors border-b-2 ${
                 mode === key
@@ -836,7 +858,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
 
         {/* Error banner */}
         {errorText && (
-          <div className="px-4 py-2 bg-red-900/40 border-b border-red-700 text-xs text-red-300 flex items-start gap-2">
+          <div data-bg-error className="px-4 py-2 bg-red-900/40 border-b border-red-700 text-xs text-red-300 flex items-start gap-2">
             <span className="font-bold text-red-400 mt-px">!</span>
             <span className="flex-1">{errorText}</span>
             <button onClick={() => setErrorText(null)} className="text-red-400 hover:text-red-200 shrink-0">✕</button>
@@ -971,9 +993,32 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
               <p className="text-xs text-gray-400">
                 Uses a neural network to automatically detect and remove the background. The model (~40 MB) downloads on first use and is cached by the browser.
               </p>
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer whitespace-nowrap" title="Keep each pixel's exact color and make it either fully kept or fully removed. Best for pixel art.">
+                  <input
+                    id="input-bg-crisp-edges"
+                    type="checkbox"
+                    checked={crispEdges}
+                    onChange={e => setCrispEdges(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded bg-gray-700 border-gray-600 accent-blue-500"
+                  />
+                  Crisp edges
+                </label>
+                <label htmlFor="input-bg-edge-threshold" className={`text-xs whitespace-nowrap ${crispEdges ? 'text-gray-400' : 'text-gray-600'}`}>
+                  Threshold: {Math.round((edgeThreshold / 255) * 100)}%
+                </label>
+                <input
+                  id="input-bg-edge-threshold"
+                  type="range" min="1" max="254" value={edgeThreshold}
+                  disabled={!crispEdges}
+                  onChange={e => setEdgeThreshold(Number(e.target.value))}
+                  className="flex-1 h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500 disabled:opacity-40 disabled:cursor-not-allowed"
+                  title="How sure the model must be before a pixel is kept. Lower keeps more of the soft edge."
+                />
+              </div>
               <button
                 onClick={handleAiRemove}
-                disabled={isProcessing}
+                disabled={isProcessing || !imgDim}
                 className="w-full px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {isProcessing ? 'Processing...' : 'Remove Background (AI)'}
@@ -997,7 +1042,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
               <div className="flex items-center gap-3">
                 <button
                   onClick={handleLegacyRemove}
-                  disabled={isProcessing}
+                  disabled={isProcessing || !imgDim}
                   className="px-3 py-1.5 text-xs font-medium text-gray-300 bg-gray-700 rounded hover:bg-gray-600 disabled:opacity-50 transition-colors"
                 >
                   Auto-Remove from Corners
@@ -1082,7 +1127,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
             <div className="flex items-center gap-2">
               <button
                 onClick={handleReset}
-                disabled={isProcessing || workingImage === originalImage}
+                disabled={isProcessing || !hasChanges}
                 className="px-3 py-1.5 text-xs font-medium text-gray-300 bg-gray-700 rounded hover:bg-gray-600 disabled:opacity-30 transition-colors"
               >
                 Reset
@@ -1113,7 +1158,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
               </button>
               <button
                 onClick={handleApply}
-                disabled={isProcessing || workingImage === originalImage}
+                disabled={isProcessing || !hasChanges}
                 className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 Apply
