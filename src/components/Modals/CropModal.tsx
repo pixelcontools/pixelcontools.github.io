@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import DraggableModal from './DraggableModal';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 
@@ -11,10 +12,15 @@ interface CropModalProps {
 
 const MIN_SIZE = 5;
 const PREVIEW_PADDING = 20;
-const MIN_ZOOM = 0.1;
+// Low enough that a large photo still fits a phone screen
+const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 20;
 
+type CropRect = { x: number; y: number; width: number; height: number };
+type DragType = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
 const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
+  const isMobile = useIsMobile();
   const updateLayer = useCompositorStore((s) => s.updateLayer);
   const layers = useCompositorStore((s) => s.project.layers);
   const cropCanvasToLayers = useCompositorStore((s) => s.cropCanvasToLayers);
@@ -29,7 +35,7 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const previewBoxRef = useRef<HTMLDivElement | null>(null);
   const previewPanRef = useRef<{ startX: number; startY: number; startScrollLeft: number; startScrollTop: number } | null>(null);
-  const stateRef = useRef<{ cropRect: any; zoom: number; imageDimensions: any; isDragging: boolean }>({
+  const stateRef = useRef<{ cropRect: CropRect | null; zoom: number; imageDimensions: { width: number; height: number } | null; isDragging: boolean }>({
     cropRect: null,
     zoom: 1,
     imageDimensions: null,
@@ -84,7 +90,8 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
     }
   }, [imageDimensions, hasInitialFit, calculateFitZoom]);
 
-  const handleMouseDown = (e: React.MouseEvent, dragType: 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w') => {
+  // Pointer Events, so the crop box and handles can be dragged with a finger as well as a mouse
+  const handleMouseDown = (e: React.PointerEvent, dragType: DragType) => {
     if (e.button !== 0) return;
     e.preventDefault();
     if (!imgRef.current || !stateRef.current.cropRect || !stateRef.current.imageDimensions) return;
@@ -96,13 +103,13 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
     const currentZoom = stateRef.current.zoom;
     const imageDims = stateRef.current.imageDimensions;
 
-    const handleMouseMove = (moveEvent: MouseEvent) => {
+    const handleMouseMove = (moveEvent: PointerEvent) => {
       if (!stateRef.current.isDragging) return;
 
       const deltaX = (moveEvent.clientX - startX) / currentZoom;
       const deltaY = (moveEvent.clientY - startY) / currentZoom;
 
-      let newRect = { ...startRect };
+      const newRect = { ...startRect };
 
       if (dragType === 'move') {
         newRect.x = startRect.x + deltaX;
@@ -137,12 +144,14 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
 
     const handleMouseUp = () => {
       stateRef.current.isDragging = false;
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('pointermove', handleMouseMove);
+      document.removeEventListener('pointerup', handleMouseUp);
+      document.removeEventListener('pointercancel', handleMouseUp);
     };
 
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener('pointermove', handleMouseMove);
+    document.addEventListener('pointerup', handleMouseUp);
+    document.addEventListener('pointercancel', handleMouseUp);
   };
 
   const zoomAtPoint = useCallback((updater: (previousZoom: number) => number, origin?: { x: number; y: number }) => {
@@ -370,12 +379,14 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
           <div>
             <span className="text-gray-500">Crop:</span> {cropRect ? `${Math.round(cropRect.width)}×${Math.round(cropRect.height)}` : '—'}
           </div>
-          <div className="text-gray-500">Scroll to zoom • Middle-drag to pan</div>
+          <div className="text-gray-500">{isMobile ? 'Drag to pan • −/+ to zoom' : 'Scroll to zoom • Middle-drag to pan'}</div>
         </div>
 
         <div
           className="flex-1 relative w-full bg-gray-900 rounded border border-gray-700 overflow-auto"
           ref={previewBoxRef}
+          // One finger scrolls the preview; a pinch must not zoom the page
+          style={{ touchAction: 'pan-x pan-y' }}
           onMouseDown={handlePreviewMouseDown}
           onAuxClick={(e) => { if (e.button === 1) e.preventDefault(); }}
           onWheel={handlePreviewWheel}
@@ -412,44 +423,51 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
                 >
                   {/* Center move area */}
                   <div
-                    onMouseDown={(e) => handleMouseDown(e, 'move')}
+                    onPointerDown={(e) => handleMouseDown(e, 'move')}
                     style={{
                       position: 'absolute',
                       inset: 0,
                       cursor: 'move',
                       pointerEvents: 'auto',
+                      touchAction: 'none',
                       background: 'rgba(100,200,255,0.05)',
                     }}
                   />
 
                   {/* Handles */}
-                  {[
-                    { type: 'nw', left: -6, top: -6, cursorStyle: 'nw-resize' },
-                    { type: 'n', left: '50%', top: -6, transform: 'translateX(-50%)', cursorStyle: 'n-resize' },
-                    { type: 'ne', right: -6, top: -6, cursorStyle: 'ne-resize' },
-                    { type: 'e', right: -6, top: '50%', transform: 'translateY(-50%)', cursorStyle: 'e-resize' },
-                    { type: 'se', right: -6, bottom: -6, cursorStyle: 'se-resize' },
-                    { type: 's', left: '50%', bottom: -6, transform: 'translateX(-50%)', cursorStyle: 's-resize' },
-                    { type: 'sw', left: -6, bottom: -6, cursorStyle: 'sw-resize' },
-                    { type: 'w', left: -6, top: '50%', transform: 'translateY(-50%)', cursorStyle: 'w-resize' },
-                  ].map(({ type, cursorStyle, ...pos }) => (
+                  {(() => {
+                    // Bigger handles for fingers
+                    const size = isMobile ? 22 : 12;
+                    const o = -size / 2;
+                    return [
+                      { type: 'nw' as DragType, left: o, top: o, cursorStyle: 'nw-resize' },
+                      { type: 'n' as DragType, left: '50%', top: o, transform: 'translateX(-50%)', cursorStyle: 'n-resize' },
+                      { type: 'ne' as DragType, right: o, top: o, cursorStyle: 'ne-resize' },
+                      { type: 'e' as DragType, right: o, top: '50%', transform: 'translateY(-50%)', cursorStyle: 'e-resize' },
+                      { type: 'se' as DragType, right: o, bottom: o, cursorStyle: 'se-resize' },
+                      { type: 's' as DragType, left: '50%', bottom: o, transform: 'translateX(-50%)', cursorStyle: 's-resize' },
+                      { type: 'sw' as DragType, left: o, bottom: o, cursorStyle: 'sw-resize' },
+                      { type: 'w' as DragType, left: o, top: '50%', transform: 'translateY(-50%)', cursorStyle: 'w-resize' },
+                    ].map(({ type, cursorStyle, ...pos }) => (
                     <div
                       key={type}
-                      onMouseDown={(e) => handleMouseDown(e, type as any)}
+                      onPointerDown={(e) => handleMouseDown(e, type)}
                       style={{
                         position: 'absolute',
-                        width: 12,
-                        height: 12,
+                        width: size,
+                        height: size,
+                        touchAction: 'none',
                         background: '#fff',
                         border: '1px solid #000',
                         borderRadius: 2,
                         cursor: cursorStyle,
                         pointerEvents: 'auto',
                         boxSizing: 'border-box',
-                        ...(pos as any),
+                        ...(pos as React.CSSProperties),
                       }}
                     />
-                  ))}
+                    ));
+                  })()}
                 </div>
               )}
             </div>

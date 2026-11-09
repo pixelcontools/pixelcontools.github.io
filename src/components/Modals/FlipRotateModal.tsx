@@ -229,7 +229,7 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ isOpen, onClose, laye
   };
 
   // --- Drag-to-rotate on the preview -----------------------------------------
-  const handleRotateMove = useCallback((e: MouseEvent) => {
+  const handleRotateMove = useCallback((e: PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
     const pointerDeg = (Math.atan2(e.clientY - d.centerY, e.clientX - d.centerX) * 180) / Math.PI;
@@ -242,11 +242,13 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ isOpen, onClose, laye
   const handleRotateEnd = useCallback(() => {
     dragRef.current = null;
     setIsDraggingRotate(false);
-    window.removeEventListener('mousemove', handleRotateMove);
-    window.removeEventListener('mouseup', handleRotateEnd);
+    window.removeEventListener('pointermove', handleRotateMove);
+    window.removeEventListener('pointerup', handleRotateEnd);
+    window.removeEventListener('pointercancel', handleRotateEnd);
   }, [handleRotateMove]);
 
-  const handleRotateStart = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+  // Pointer Events, so a finger can spin the preview as well as a mouse
+  const handleRotateStart = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const el = overlayRef.current;
     if (!el) return;
@@ -257,14 +259,16 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ isOpen, onClose, laye
     const startPointerDeg = (Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180) / Math.PI;
     dragRef.current = { centerX, centerY, startPointerDeg, startRotation: rotationRef.current };
     setIsDraggingRotate(true);
-    window.addEventListener('mousemove', handleRotateMove);
-    window.addEventListener('mouseup', handleRotateEnd);
+    window.addEventListener('pointermove', handleRotateMove);
+    window.addEventListener('pointerup', handleRotateEnd);
+    window.addEventListener('pointercancel', handleRotateEnd);
   }, [handleRotateMove, handleRotateEnd]);
 
   useEffect(() => {
     return () => {
-      window.removeEventListener('mousemove', handleRotateMove);
-      window.removeEventListener('mouseup', handleRotateEnd);
+      window.removeEventListener('pointermove', handleRotateMove);
+      window.removeEventListener('pointerup', handleRotateEnd);
+      window.removeEventListener('pointercancel', handleRotateEnd);
     };
   }, [handleRotateMove, handleRotateEnd]);
 
@@ -468,7 +472,8 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ isOpen, onClose, laye
             {/* Drag-to-rotate overlay + guide ring */}
             <div
               ref={overlayRef}
-              onMouseDown={handleRotateStart}
+              onPointerDown={handleRotateStart}
+              style={{ touchAction: 'none' }}
               className={`absolute inset-0 ${isDraggingRotate ? 'cursor-grabbing' : 'cursor-grab'}`}
               title="Drag to rotate — hold Shift to snap to 15°"
             >

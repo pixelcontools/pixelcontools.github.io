@@ -1090,7 +1090,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   };
 
   // Before/After comparison slider handlers
-  const handleCompareMouseDown = useCallback((e: React.MouseEvent) => {
+  // Pointer Events, so the divider can be dragged with a finger too
+  const handleCompareMouseDown = useCallback((e: React.PointerEvent) => {
     isDraggingCompare.current = true;
     e.preventDefault();
   }, []);
@@ -1104,18 +1105,20 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   }, []);
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    const handleMouseMove = (e: PointerEvent) => {
       if (!isDraggingCompare.current) return;
       handleCompareMove(e.clientX);
     };
     const handleMouseUp = () => {
       isDraggingCompare.current = false;
     };
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('pointermove', handleMouseMove);
+    window.addEventListener('pointerup', handleMouseUp);
+    window.addEventListener('pointercancel', handleMouseUp);
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('pointermove', handleMouseMove);
+      window.removeEventListener('pointerup', handleMouseUp);
+      window.removeEventListener('pointercancel', handleMouseUp);
     };
   }, [handleCompareMove]);
 
@@ -2190,8 +2193,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                     height: imageDimensions ? `${imageDimensions.height * zoom}px` : 'auto',
                     cursor: isDraggingCompare.current ? 'ew-resize' : undefined,
                   }}
-                  onMouseDown={(e) => {
-                    // Allow click-to-position on the container
+                  onPointerDown={(e) => {
+                    // Allow click-to-position on the container (a finger drag here still scrolls the preview)
                     if (e.target === compareContainerRef.current || (e.target as HTMLElement).closest('[data-compare-area]')) {
                       isDraggingCompare.current = true;
                       handleCompareMove(e.clientX);
@@ -2267,8 +2270,9 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         boxShadow: '0 0 4px rgba(0,0,0,0.7)',
                         cursor: 'ew-resize',
                         zIndex: 10,
+                        touchAction: 'none',
                       }}
-                      onMouseDown={handleCompareMouseDown}
+                      onPointerDown={handleCompareMouseDown}
                     >
                       {/* Slider handle */}
                       <div
