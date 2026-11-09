@@ -60,6 +60,17 @@ const MOBILE_MODES: { key: Mode; label: string }[] = [
 /** Live pen previews re-rasterize on every drag frame only for images up to this size. */
 const LIVE_PEN_PREVIEW_PIXELS = 2_500_000;
 
+/** Remembers whether pen nodes and lines are shown (one setting for all paths). */
+const PEN_VIEW_KEY = 'pixelconnect_pen_view';
+function loadPenView(): { nodes: boolean; lines: boolean } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PEN_VIEW_KEY) || '{}');
+    return { nodes: saved.nodes !== false, lines: saved.lines !== false };
+  } catch {
+    return { nodes: true, lines: true };
+  }
+}
+
 interface BgRemovalModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -217,6 +228,17 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const penAntiAliasRef = useRef(penAntiAlias);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [penHover, setPenHover] = useState<Vec | null>(null); // image point under the mouse, for the rubber band
+  // Global visibility for every path's nodes and lines, so the image can be seen clearly.
+  // Hidden pieces also stop catching taps.
+  const [showPenNodes, setShowPenNodes] = useState(() => loadPenView().nodes);
+  const [showPenLines, setShowPenLines] = useState(() => loadPenView().lines);
+  useEffect(() => {
+    try {
+      localStorage.setItem(PEN_VIEW_KEY, JSON.stringify({ nodes: showPenNodes, lines: showPenLines }));
+    } catch {
+      // Storage may be unavailable (private mode); the setting just won't persist.
+    }
+  }, [showPenNodes, showPenLines]);
   const idCounterRef = useRef(0);
   const livePenFrameRef = useRef<number | null>(null);
   /** Pen-mode keys (Delete, Enter, Escape); replaced every render. Returns true when it handled the key. */
@@ -944,7 +966,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     const best: { d: number; hit: PenHit } = { d: Infinity, hit: { kind: 'none' } };
     if (penTool === 'draw') {
       const drawing = pathsRef.current.find((path) => path.id === drawingPathId && !path.closed);
-      for (const n of drawing?.nodes ?? []) {
+      for (const n of showPenNodes ? drawing?.nodes ?? [] : []) {
         const s = toScreenLive(n);
         const d = Math.hypot(s.x - q.x, s.y - q.y);
         if (d <= nodeRadius && d < best.d) {
@@ -961,7 +983,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
         best.hit = hit;
       }
     };
-    for (const { path, index } of handleSegments(list)) {
+    for (const { path, index } of showPenNodes ? handleSegments(list) : []) {
       const a = path.nodes[index];
       const b = path.nodes[segmentEnd(path, index)];
       if (a.hout) {
@@ -974,14 +996,14 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
       }
     }
     if (best.hit.kind !== 'none') return best.hit;
-    for (const path of list) {
+    for (const path of showPenNodes ? list : []) {
       for (const n of path.nodes) {
         const s = toScreenLive(n);
         consider(Math.hypot(s.x - q.x, s.y - q.y), nodeRadius, { kind: 'node', pathId: path.id, nodeId: n.id });
       }
     }
     if (best.hit.kind !== 'none') return best.hit;
-    for (const path of list) {
+    for (const path of showPenLines ? list : []) {
       for (let i = 0; i < segmentCount(path); i++) {
         const near = nearestOnSegment(path, i, q, toScreenLive);
         consider(near.dist, segmentRadius, { kind: 'segment', pathId: path.id, index: i, t: near.t });
@@ -1419,26 +1441,26 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const handleRadius = isMobile ? 6 : 4;
   const penOverlay = mode === 'pen' ? (
     <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 5 }} data-region="pen-overlay">
-      {paths.map((path) => {
+      {/* Lines are 1 screen px at any zoom: the overlay is drawn in screen space */}
+      {showPenLines && paths.map((path) => {
         const d = pathToSvg(path, screenOf);
         const isSelected = path.nodes.some((n) => selectedNodes.has(n.id));
         const color = path.mode === 'keep' ? '#4ade80' : '#f87171';
         const fill = !path.closed ? 'none' : path.mode === 'keep' ? 'rgba(74, 222, 128, 0.10)' : 'rgba(248, 113, 113, 0.15)';
         return (
-          <g key={path.id} data-path-id={path.id}>
-            <path d={d} fill={fill} stroke="rgba(0, 0, 0, 0.75)" strokeWidth={3.5} strokeLinejoin="round" />
-            <path
-              d={d}
-              fill="none"
-              stroke={isSelected ? '#60a5fa' : color}
-              strokeWidth={1.5}
-              strokeLinejoin="round"
-              strokeDasharray={path.closed ? undefined : '6 4'}
-            />
-          </g>
+          <path
+            key={path.id}
+            data-path-id={path.id}
+            d={d}
+            fill={fill}
+            stroke={isSelected ? '#60a5fa' : color}
+            strokeWidth={1}
+            strokeLinejoin="round"
+            strokeDasharray={path.closed ? undefined : '6 4'}
+          />
         );
       })}
-      {drawingPath && penHover && penTool === 'draw' && (() => {
+      {showPenLines && drawingPath && penHover && penTool === 'draw' && (() => {
         const a = screenOf(drawingPath.nodes[drawingPath.nodes.length - 1]);
         const b = screenOf(penHover);
         return <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#e5e7eb" strokeWidth={1} strokeDasharray="4 3" />;
@@ -1449,29 +1471,25 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
         const b = path.nodes[segmentEnd(path, index)];
         return (
           <g key={`${path.id}-h${index}`}>
-            {a.hout && (
-              <>
-                <line x1={p0.x} y1={p0.y} x2={c1.x} y2={c1.y} stroke="#93c5fd" strokeWidth={1} />
-                <circle cx={c1.x} cy={c1.y} r={handleRadius} fill="#1e3a8a" stroke="#ffffff" strokeWidth={1.25} data-handle={`${a.id}:hout`} />
-              </>
+            {a.hout && showPenLines && <line x1={p0.x} y1={p0.y} x2={c1.x} y2={c1.y} stroke="#93c5fd" strokeWidth={1} />}
+            {a.hout && showPenNodes && (
+              <circle cx={c1.x} cy={c1.y} r={handleRadius} fill="#1e3a8a" stroke="#ffffff" strokeWidth={1} data-handle={`${a.id}:hout`} />
             )}
-            {b.hin && (
-              <>
-                <line x1={p3.x} y1={p3.y} x2={c2.x} y2={c2.y} stroke="#93c5fd" strokeWidth={1} />
-                <circle cx={c2.x} cy={c2.y} r={handleRadius} fill="#1e3a8a" stroke="#ffffff" strokeWidth={1.25} data-handle={`${b.id}:hin`} />
-              </>
+            {b.hin && showPenLines && <line x1={p3.x} y1={p3.y} x2={c2.x} y2={c2.y} stroke="#93c5fd" strokeWidth={1} />}
+            {b.hin && showPenNodes && (
+              <circle cx={c2.x} cy={c2.y} r={handleRadius} fill="#1e3a8a" stroke="#ffffff" strokeWidth={1} data-handle={`${b.id}:hin`} />
             )}
           </g>
         );
       })}
-      {paths.map((path) =>
+      {showPenNodes && paths.map((path) =>
         path.nodes.map((n, i) => {
           const s = screenOf(n);
           const isSelected = selectedNodes.has(n.id);
           const closable = drawingPath?.id === path.id && i === 0 && path.nodes.length >= 3;
           return (
             <g key={n.id}>
-              {closable && <circle cx={s.x} cy={s.y} r={nodeHalf + 6} fill="none" stroke="#facc15" strokeWidth={1.5} />}
+              {closable && <circle cx={s.x} cy={s.y} r={nodeHalf + 6} fill="none" stroke="#facc15" strokeWidth={1} />}
               <rect
                 x={s.x - nodeHalf}
                 y={s.y - nodeHalf}
@@ -1479,7 +1497,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
                 height={nodeHalf * 2}
                 fill={isSelected ? '#60a5fa' : '#111827'}
                 stroke="#ffffff"
-                strokeWidth={1.25}
+                strokeWidth={1}
                 data-node-id={n.id}
                 data-selected={isSelected || undefined}
               />
@@ -1523,18 +1541,40 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
             <button
               onClick={() => setPenMode('keep')}
               aria-pressed={penMode === 'keep'}
+              aria-label="Keep inside"
               className={seg(penMode === 'keep', 'green')}
               title="New paths keep what's inside them and remove the rest"
             >
-              Keep inside
+              {size === 'lg' ? 'Keep' : 'Keep inside'}
             </button>
             <button
               onClick={() => setPenMode('erase')}
               aria-pressed={penMode === 'erase'}
+              aria-label="Erase inside"
               className={seg(penMode === 'erase', 'red')}
               title="New paths erase what's inside them"
             >
-              Erase inside
+              {size === 'lg' ? 'Erase' : 'Erase inside'}
+            </button>
+          </div>
+          <div className="flex rounded overflow-hidden border border-gray-600" role="group" aria-label="Show on preview">
+            <button
+              id="btn-pen-show-nodes"
+              onClick={() => setShowPenNodes((v) => !v)}
+              aria-pressed={showPenNodes}
+              className={seg(showPenNodes)}
+              title="Show or hide every node and handle (hidden ones can't be grabbed)"
+            >
+              Nodes
+            </button>
+            <button
+              id="btn-pen-show-lines"
+              onClick={() => setShowPenLines((v) => !v)}
+              aria-pressed={showPenLines}
+              className={seg(showPenLines)}
+              title="Show or hide every path line and its tint (hidden ones can't be grabbed)"
+            >
+              Lines
             </button>
           </div>
           <label className={`flex items-center gap-1.5 ${size === 'lg' ? 'text-sm' : 'text-xs'} text-gray-300 cursor-pointer whitespace-nowrap`} title="Smooth path edges. Off keeps every pixel fully kept or removed.">
