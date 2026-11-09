@@ -9,6 +9,7 @@ import {
   alphaOf,
   combineAiAlpha,
   compositePreview,
+  diffBounds,
   floodFill,
   fullRect,
   masksEqual,
@@ -19,13 +20,30 @@ import {
   unionRect,
   writeRegion,
 } from '../../utils/alphaMask';
+import {
+  PenPath,
+  PenPathMode,
+  Vec,
+  applyPathCoverage,
+  deleteNodes,
+  dragSegment,
+  moveNodes,
+  nearestOnSegment,
+  pathToSvg,
+  rasterizePaths,
+  resetSegment,
+  segmentCount,
+  segmentEnd,
+  segmentPoints,
+} from '../../utils/penPath';
 
-type Mode = 'ai' | 'click' | 'brush' | 'lasso';
+type Mode = 'ai' | 'click' | 'brush' | 'lasso' | 'pen';
 
 /** Desktop tab order and labels. */
 const DESKTOP_MODES: { key: Mode; label: string }[] = [
   { key: 'click', label: 'Click Remove' },
   { key: 'lasso', label: 'Lasso' },
+  { key: 'pen', label: 'Pen' },
   { key: 'brush', label: 'Brush Refine' },
   { key: 'ai', label: 'AI Auto' },
 ];
@@ -35,8 +53,12 @@ const MOBILE_MODES: { key: Mode; label: string }[] = [
   { key: 'ai', label: 'AI' },
   { key: 'click', label: 'Tap' },
   { key: 'lasso', label: 'Lasso' },
+  { key: 'pen', label: 'Pen' },
   { key: 'brush', label: 'Brush' },
 ];
+
+/** Live pen previews re-rasterize on every drag frame only for images up to this size. */
+const LIVE_PEN_PREVIEW_PIXELS = 2_500_000;
 
 interface BgRemovalModalProps {
   isOpen: boolean;
@@ -64,16 +86,44 @@ interface HistoryEntry {
   mask?: Uint8Array;
   /** Whole RGBA color buffer before the edit (only the corner-fill heatmap recolors pixels). */
   pixels?: Uint8ClampedArray;
+  /** Pen paths, and the mask they cut from, before the edit. */
+  pen?: { paths: PenPath[]; base: Uint8Array | null };
 }
 
-const entryBytes = (e: HistoryEntry) => (e.mask?.byteLength ?? 0) + (e.pixels?.byteLength ?? 0);
+const entryBytes = (e: HistoryEntry) =>
+  (e.mask?.byteLength ?? 0) + (e.pixels?.byteLength ?? 0) + (e.pen?.base?.byteLength ?? 0);
 
 /** What the pointer currently on the preview is doing. */
 type PreviewGesture =
   | { kind: 'pan'; last: GesturePoint }
   | { kind: 'brush'; last: { x: number; y: number } }
   | { kind: 'lasso' }
-  | { kind: 'tap'; last: GesturePoint; moved: boolean };
+  | { kind: 'tap'; last: GesturePoint; moved: boolean }
+  // Pen tool
+  | { kind: 'pen-add'; last: GesturePoint; moved: boolean }
+  | { kind: 'pen-close'; pathId: string }
+  | {
+      kind: 'pen-nodes';
+      nodeId: string;
+      /** Nodes the drag moves: the selection, including the pressed node. */
+      ids: ReadonlySet<string>;
+      additive: boolean;
+      wasSelected: boolean;
+      startImg: Vec;
+      startPaths: PenPath[];
+      startMask: Uint8Array;
+      moved: boolean;
+    }
+  | { kind: 'pen-handle'; nodeId: string; which: 'hin' | 'hout'; startPaths: PenPath[]; startMask: Uint8Array; moved: boolean }
+  | { kind: 'pen-segment'; pathId: string; index: number; t: number; lastImg: Vec; startPaths: PenPath[]; startMask: Uint8Array; moved: boolean }
+  | { kind: 'pen-marquee'; start: GesturePoint; additive: boolean; moved: boolean };
+
+/** What sits under the pointer in the pen overlay. */
+type PenHit =
+  | { kind: 'handle'; nodeId: string; which: 'hin' | 'hout' }
+  | { kind: 'node'; pathId: string; nodeId: string }
+  | { kind: 'segment'; pathId: string; index: number; t: number }
+  | { kind: 'none' };
 
 /** Load an HTMLImageElement from a data-url */
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -153,6 +203,30 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const lassoPointsRef = useRef<{ x: number; y: number }[]>([]);
   const [lassoMode, setLassoMode] = useState<'erase' | 'restore'>('erase');
 
+  // Pen tool: editable bezier paths. While any exist, the mask is derived
+  // from penBaseRef (the mask under the paths) cut by the closed paths.
+  const [paths, setPathsState] = useState<PenPath[]>([]);
+  const pathsRef = useRef<PenPath[]>([]);
+  const penBaseRef = useRef<Uint8Array | null>(null);
+  const [drawingPathId, setDrawingPathId] = useState<string | null>(null);
+  const [selectedNodes, setSelectedNodes] = useState<ReadonlySet<string>>(() => new Set());
+  const [activeSeg, setActiveSeg] = useState<{ pathId: string; index: number } | null>(null);
+  const [penTool, setPenTool] = useState<'draw' | 'edit'>('draw');
+  const [penMode, setPenMode] = useState<PenPathMode>('keep');
+  const [penAntiAlias, setPenAntiAlias] = useState(false);
+  const penAntiAliasRef = useRef(penAntiAlias);
+  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [penHover, setPenHover] = useState<Vec | null>(null); // image point under the mouse, for the rubber band
+  const idCounterRef = useRef(0);
+  const livePenFrameRef = useRef<number | null>(null);
+  /** Pen-mode keys (Delete, Enter, Escape); replaced every render. Returns true when it handled the key. */
+  const penKeysRef = useRef<((e: KeyboardEvent) => boolean) | null>(null);
+
+  const setPaths = useCallback((next: PenPath[]) => {
+    pathsRef.current = next;
+    setPathsState(next);
+  }, []);
+
   const setView = useCallback((nextZoom: number, nextPan: { x: number; y: number }) => {
     viewRef.current = { zoom: nextZoom, pan: nextPan };
     setZoom(nextZoom);
@@ -173,6 +247,12 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     lastAiRef.current = null;
     strokeRef.current = null;
     gestureRef.current = null;
+    setPaths([]);
+    penBaseRef.current = null;
+    setDrawingPathId(null);
+    setSelectedNodes(new Set());
+    setActiveSeg(null);
+    setMarquee(null);
     setCanUndo(false);
     setCanRedo(false);
     setHasChanges(false);
@@ -205,7 +285,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     return () => {
       cancelled = true;
     };
-  }, [isOpen, layer?.imageData, setView]);
+  }, [isOpen, layer?.imageData, setView, setPaths]);
 
   // Release the buffers when the modal closes
   useEffect(() => {
@@ -218,6 +298,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     undoRef.current = [];
     redoRef.current = [];
     lastAiRef.current = null;
+    penBaseRef.current = null;
   }, [isOpen]);
 
   // ─── Preview rendering ────────────────────────────────────────────────
@@ -281,9 +362,26 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
       pixelsRef.current = entry.pixels;
       dirty = fullRect(preview.width, preview.height);
     }
+    if (entry.pen) {
+      inverse.pen = { paths: pathsRef.current, base: penBaseRef.current };
+      setPaths(entry.pen.paths);
+      penBaseRef.current = entry.pen.base;
+      // Paths only stay live in the pen tool, so bring it back with them
+      if (entry.pen.paths.length > 0) setMode('pen');
+    }
     if (dirty) renderPreview(dirty);
     return inverse;
-  }, [renderPreview]);
+  }, [renderPreview, setPaths]);
+
+  /** Drop pen selection state that points at nodes or paths an undo removed. */
+  const prunePenState = useCallback(() => {
+    const list = pathsRef.current;
+    const ids = new Set(list.flatMap((p) => p.nodes.map((n) => n.id)));
+    setSelectedNodes((prev) => new Set([...prev].filter((id) => ids.has(id))));
+    const open = [...list].reverse().find((p) => !p.closed);
+    setDrawingPathId(open ? open.id : null);
+    setActiveSeg((prev) => (prev && list.some((p) => p.id === prev.pathId && prev.index < segmentCount(p)) ? prev : null));
+  }, []);
 
   const handleUndo = useCallback(() => {
     if (isProcessing) return;
@@ -292,8 +390,9 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     redoRef.current.push(swapEntry(entry));
     setCanUndo(undoRef.current.length > 0);
     setCanRedo(true);
+    prunePenState();
     refreshChanged();
-  }, [isProcessing, swapEntry, refreshChanged]);
+  }, [isProcessing, swapEntry, prunePenState, refreshChanged]);
 
   const handleRedo = useCallback(() => {
     if (isProcessing) return;
@@ -302,13 +401,20 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     undoRef.current.push(swapEntry(entry));
     setCanRedo(redoRef.current.length > 0);
     setCanUndo(true);
+    prunePenState();
     refreshChanged();
-  }, [isProcessing, swapEntry, refreshChanged]);
+  }, [isProcessing, swapEntry, prunePenState, refreshChanged]);
 
   // ─── Keyboard shortcuts (scoped to modal) ─────────────────────────────
   useEffect(() => {
     if (!isOpen) return;
     const handler = (e: KeyboardEvent) => {
+      if (penKeysRef.current?.(e)) {
+        // Also keeps Delete from reaching the global shortcut that deletes layers
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         if (e.key === 'z' && !e.shiftKey) {
           e.preventDefault();
@@ -719,6 +825,421 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     refreshChanged();
   };
 
+  // ─── Pen tool ─────────────────────────────────────────────────────────
+  const newId = (prefix: string) => `${prefix}${++idCounterRef.current}`;
+
+  /** Re-derive the mask from the pen base and the given paths. */
+  const recomputePenMask = (list: PenPath[]) => {
+    const mask = maskRef.current;
+    const base = penBaseRef.current;
+    if (!mask || !base || !imgDim) return;
+    const { w, h } = imgDim;
+    const antiAlias = penAntiAliasRef.current;
+    const keep = rasterizePaths(list.filter((p) => p.mode === 'keep'), w, h, antiAlias);
+    const erase = rasterizePaths(list.filter((p) => p.mode === 'erase'), w, h, antiAlias);
+    applyPathCoverage(base, keep, erase, mask);
+  };
+
+  const cancelLivePenPreview = () => {
+    if (livePenFrameRef.current !== null) {
+      cancelAnimationFrame(livePenFrameRef.current);
+      livePenFrameRef.current = null;
+    }
+  };
+
+  /** While dragging, re-derive the mask once per frame (small images only; big ones update on release). */
+  const schedulePenPreview = () => {
+    if (!imgDim || imgDim.w * imgDim.h > LIVE_PEN_PREVIEW_PIXELS || livePenFrameRef.current !== null) return;
+    livePenFrameRef.current = requestAnimationFrame(() => {
+      livePenFrameRef.current = null;
+      recomputePenMask(pathsRef.current);
+      renderPreview();
+    });
+  };
+
+  /**
+   * Record a pen edit as one undo step. `prev` is the path list before the
+   * edit; `before` is the mask before it, when a live preview has already
+   * changed the mask during the drag.
+   */
+  const commitPen = (next: PenPath[], prev: PenPath[], before?: Uint8Array) => {
+    const mask = maskRef.current;
+    if (!mask || !imgDim) return;
+    cancelLivePenPreview();
+    const { w, h } = imgDim;
+    const prevBase = penBaseRef.current;
+    const beforeMask = before ?? mask.slice();
+    if (next.length === 0) {
+      if (penBaseRef.current) mask.set(penBaseRef.current);
+      penBaseRef.current = null;
+    } else {
+      if (!penBaseRef.current) penBaseRef.current = mask.slice();
+      recomputePenMask(next);
+    }
+    const rect = diffBounds(beforeMask, mask, w, h);
+    const entry: HistoryEntry = { pen: { paths: prev, base: prevBase } };
+    if (rect) {
+      entry.rect = rect;
+      entry.mask = readRegion(beforeMask, w, rect);
+    }
+    pushHistory(entry);
+    setPaths(next);
+    if (before) renderPreview();
+    else if (rect) renderPreview(rect);
+    refreshChanged();
+  };
+
+  /** Make the paths' cut permanent and clear them (when leaving the pen tool). */
+  const bakePaths = () => {
+    if (pathsRef.current.length === 0) return;
+    cancelLivePenPreview();
+    pushHistory({ pen: { paths: pathsRef.current, base: penBaseRef.current } });
+    setPaths([]);
+    penBaseRef.current = null;
+    setDrawingPathId(null);
+    setSelectedNodes(new Set());
+    setActiveSeg(null);
+  };
+
+  const changeMode = (next: Mode) => {
+    if (next === mode) return;
+    if (mode === 'pen') bakePaths();
+    setPenHover(null);
+    setMode(next);
+  };
+
+  /** Segments whose handles are shown: next to a selected node, or the last one touched. */
+  const handleSegments = (list: PenPath[]): { path: PenPath; index: number }[] => {
+    const out: { path: PenPath; index: number }[] = [];
+    for (const path of list) {
+      for (let i = 0; i < segmentCount(path); i++) {
+        const a = path.nodes[i];
+        const b = path.nodes[segmentEnd(path, i)];
+        const isActive = !!activeSeg && activeSeg.pathId === path.id && activeSeg.index === i;
+        if (isActive || selectedNodes.has(a.id) || selectedNodes.has(b.id)) out.push({ path, index: i });
+      }
+    }
+    return out;
+  };
+
+  /** Image point to container pixels, from the latest view. */
+  const toScreenLive = (v: Vec): Vec => ({
+    x: viewRef.current.pan.x + v.x * viewRef.current.zoom,
+    y: viewRef.current.pan.y + v.y * viewRef.current.zoom,
+  });
+
+  /**
+   * What is under a client point: a handle, a node, a segment, or nothing.
+   * Touch gets bigger targets. In Draw only the nodes of the path being drawn
+   * count, so a tap next to another path still places a node.
+   */
+  const hitTestPen = (p: GesturePoint, pointerType: string): PenHit => {
+    const container = containerRef.current;
+    if (!container) return { kind: 'none' };
+    const rect = container.getBoundingClientRect();
+    const q = { x: p.x - rect.left, y: p.y - rect.top };
+    const touch = pointerType !== 'mouse';
+    const nodeRadius = touch ? 22 : 9;
+    const segmentRadius = touch ? 16 : 7;
+    const best: { d: number; hit: PenHit } = { d: Infinity, hit: { kind: 'none' } };
+    if (penTool === 'draw') {
+      const drawing = pathsRef.current.find((path) => path.id === drawingPathId && !path.closed);
+      for (const n of drawing?.nodes ?? []) {
+        const s = toScreenLive(n);
+        const d = Math.hypot(s.x - q.x, s.y - q.y);
+        if (d <= nodeRadius && d < best.d) {
+          best.d = d;
+          best.hit = { kind: 'node', pathId: drawing!.id, nodeId: n.id };
+        }
+      }
+      return best.hit;
+    }
+    const list = pathsRef.current;
+    const consider = (d: number, radius: number, hit: PenHit) => {
+      if (d <= radius && d < best.d) {
+        best.d = d;
+        best.hit = hit;
+      }
+    };
+    for (const { path, index } of handleSegments(list)) {
+      const a = path.nodes[index];
+      const b = path.nodes[segmentEnd(path, index)];
+      if (a.hout) {
+        const s = toScreenLive({ x: a.x + a.hout.x, y: a.y + a.hout.y });
+        consider(Math.hypot(s.x - q.x, s.y - q.y), nodeRadius, { kind: 'handle', nodeId: a.id, which: 'hout' });
+      }
+      if (b.hin) {
+        const s = toScreenLive({ x: b.x + b.hin.x, y: b.y + b.hin.y });
+        consider(Math.hypot(s.x - q.x, s.y - q.y), nodeRadius, { kind: 'handle', nodeId: b.id, which: 'hin' });
+      }
+    }
+    if (best.hit.kind !== 'none') return best.hit;
+    for (const path of list) {
+      for (const n of path.nodes) {
+        const s = toScreenLive(n);
+        consider(Math.hypot(s.x - q.x, s.y - q.y), nodeRadius, { kind: 'node', pathId: path.id, nodeId: n.id });
+      }
+    }
+    if (best.hit.kind !== 'none') return best.hit;
+    for (const path of list) {
+      for (let i = 0; i < segmentCount(path); i++) {
+        const near = nearestOnSegment(path, i, q, toScreenLive);
+        consider(near.dist, segmentRadius, { kind: 'segment', pathId: path.id, index: i, t: near.t });
+      }
+    }
+    return best.hit;
+  };
+
+  const drawingPath = paths.find((p) => p.id === drawingPathId && !p.closed) ?? null;
+
+  /** Add a node to the path being drawn, or start a new path. */
+  const addNodeAt = (pt: Vec, pointerType: string) => {
+    const prev = pathsRef.current;
+    const drawing = prev.find((p) => p.id === drawingPathId && !p.closed);
+    if (drawing) {
+      // The second tap of a double-tap shouldn't stack a node on the last one
+      const last = drawing.nodes[drawing.nodes.length - 1];
+      const z = viewRef.current.zoom;
+      if (Math.hypot((last.x - pt.x) * z, (last.y - pt.y) * z) < (pointerType === 'mouse' ? 3 : 8)) return;
+    }
+    const node = { id: newId('n'), x: pt.x, y: pt.y };
+    let next: PenPath[];
+    if (drawing) {
+      next = prev.map((p): PenPath => (p.id === drawing.id ? { ...p, nodes: [...p.nodes, node] } : p));
+    } else {
+      const path: PenPath = { id: newId('p'), nodes: [node], closed: false, mode: penMode };
+      next = [...prev, path];
+      setDrawingPathId(path.id);
+    }
+    setSelectedNodes(new Set());
+    setActiveSeg(null);
+    commitPen(next, prev);
+  };
+
+  const closePath = (pathId: string) => {
+    const prev = pathsRef.current;
+    const path = prev.find((p) => p.id === pathId);
+    if (!path || path.closed || path.nodes.length < 3) return;
+    commitPen(prev.map((p): PenPath => (p.id === pathId ? { ...p, closed: true } : p)), prev);
+    setDrawingPathId(null);
+    setSelectedNodes(new Set());
+    setActiveSeg(null);
+    setPenTool('edit');
+  };
+
+  const deleteSelectedNodes = () => {
+    if (selectedNodes.size === 0) return;
+    const prev = pathsRef.current;
+    const next = deleteNodes(prev, selectedNodes);
+    commitPen(next, prev);
+    setSelectedNodes(new Set());
+    setActiveSeg(null);
+    if (drawingPathId && !next.some((p) => p.id === drawingPathId)) setDrawingPathId(null);
+  };
+
+  const deletePath = (pathId: string) => {
+    const prev = pathsRef.current;
+    const gone = new Set(prev.find((p) => p.id === pathId)?.nodes.map((n) => n.id));
+    commitPen(prev.filter((p) => p.id !== pathId), prev);
+    if (drawingPathId === pathId) setDrawingPathId(null);
+    setSelectedNodes((s) => new Set([...s].filter((id) => !gone.has(id))));
+    setActiveSeg((a) => (a && a.pathId === pathId ? null : a));
+  };
+
+  const togglePathMode = (pathId: string) => {
+    const prev = pathsRef.current;
+    commitPen(prev.map((p): PenPath => (p.id === pathId ? { ...p, mode: p.mode === 'keep' ? 'erase' : 'keep' } : p)), prev);
+  };
+
+  const changePenAntiAlias = (on: boolean) => {
+    setPenAntiAlias(on);
+    penAntiAliasRef.current = on;
+    if (pathsRef.current.some((p) => p.closed)) commitPen(pathsRef.current, pathsRef.current);
+  };
+
+  const penStart = (p: GesturePoint, e: React.PointerEvent) => {
+    const mask = maskRef.current;
+    const startImg = toImage(p);
+    if (!mask || !startImg) return;
+    const hit = hitTestPen(p, e.pointerType);
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (hit.kind === 'handle') {
+      gestureRef.current = { kind: 'pen-handle', nodeId: hit.nodeId, which: hit.which, startPaths: pathsRef.current, startMask: mask.slice(), moved: false };
+      return;
+    }
+    if (hit.kind === 'node') {
+      const drawing = pathsRef.current.find((path) => path.id === drawingPathId && !path.closed);
+      if (penTool === 'draw' && drawing && drawing.id === hit.pathId && drawing.nodes.length >= 3 && drawing.nodes[0].id === hit.nodeId) {
+        gestureRef.current = { kind: 'pen-close', pathId: drawing.id };
+        return;
+      }
+      const wasSelected = selectedNodes.has(hit.nodeId);
+      const ids: ReadonlySet<string> = wasSelected
+        ? selectedNodes
+        : additive ? new Set([...selectedNodes, hit.nodeId]) : new Set([hit.nodeId]);
+      if (!wasSelected) setSelectedNodes(ids);
+      gestureRef.current = {
+        kind: 'pen-nodes', nodeId: hit.nodeId, ids, additive, wasSelected, startImg,
+        startPaths: pathsRef.current, startMask: mask.slice(), moved: false,
+      };
+      return;
+    }
+    if (hit.kind === 'segment') {
+      setActiveSeg({ pathId: hit.pathId, index: hit.index });
+      gestureRef.current = {
+        kind: 'pen-segment', pathId: hit.pathId, index: hit.index, t: hit.t, lastImg: startImg,
+        startPaths: pathsRef.current, startMask: mask.slice(), moved: false,
+      };
+      return;
+    }
+    gestureRef.current = penTool === 'draw'
+      ? { kind: 'pen-add', last: p, moved: false }
+      : { kind: 'pen-marquee', start: p, additive, moved: false };
+  };
+
+  const penMove = (g: PreviewGesture, p: GesturePoint, e: React.PointerEvent, dragging: boolean) => {
+    if (!dragging) return;
+    const pt = toImage(p);
+    if (!pt) return;
+    switch (g.kind) {
+      case 'pen-nodes':
+        g.moved = true;
+        setPaths(moveNodes(g.startPaths, g.ids, pt.x - g.startImg.x, pt.y - g.startImg.y));
+        schedulePenPreview();
+        break;
+      case 'pen-handle': {
+        g.moved = true;
+        const which = g.which;
+        setPaths(pathsRef.current.map((path): PenPath => ({
+          ...path,
+          nodes: path.nodes.map((n) => {
+            if (n.id !== g.nodeId) return n;
+            const handle = { x: pt.x - n.x, y: pt.y - n.y };
+            return which === 'hin' ? { ...n, hin: handle } : { ...n, hout: handle };
+          }),
+        })));
+        schedulePenPreview();
+        break;
+      }
+      case 'pen-segment': {
+        g.moved = true;
+        const dx = pt.x - g.lastImg.x;
+        const dy = pt.y - g.lastImg.y;
+        g.lastImg = pt;
+        setPaths(pathsRef.current.map((path) => (path.id === g.pathId ? dragSegment(path, g.index, g.t, dx, dy) : path)));
+        schedulePenPreview();
+        break;
+      }
+      case 'pen-marquee': {
+        g.moved = true;
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (rect) setMarquee({ x0: g.start.x - rect.left, y0: g.start.y - rect.top, x1: p.x - rect.left, y1: p.y - rect.top });
+        break;
+      }
+      case 'pen-add':
+        g.moved = true;
+        // Touch and pen drags on empty space pan
+        if (e.pointerType !== 'mouse') panBy(p.x - g.last.x, p.y - g.last.y);
+        g.last = p;
+        break;
+    }
+  };
+
+  const penEnd = (g: PreviewGesture, p: GesturePoint, e: React.PointerEvent) => {
+    switch (g.kind) {
+      case 'pen-nodes':
+        if (g.moved) {
+          commitPen(pathsRef.current, g.startPaths, g.startMask);
+        } else if (!g.additive) {
+          setSelectedNodes(new Set([g.nodeId]));
+        } else if (g.wasSelected) {
+          setSelectedNodes((s) => new Set([...s].filter((id) => id !== g.nodeId)));
+        }
+        break;
+      case 'pen-handle':
+      case 'pen-segment':
+        if (g.moved) commitPen(pathsRef.current, g.startPaths, g.startMask);
+        break;
+      case 'pen-close':
+        closePath(g.pathId);
+        break;
+      case 'pen-add':
+        if (!g.moved) {
+          const pt = toImage(p);
+          if (pt) addNodeAt(pt, e.pointerType);
+        }
+        break;
+      case 'pen-marquee': {
+        setMarquee(null);
+        if (!g.moved) {
+          if (!g.additive) {
+            setSelectedNodes(new Set());
+            setActiveSeg(null);
+          }
+          break;
+        }
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (!rect) break;
+        const x0 = Math.min(g.start.x, p.x) - rect.left;
+        const x1 = Math.max(g.start.x, p.x) - rect.left;
+        const y0 = Math.min(g.start.y, p.y) - rect.top;
+        const y1 = Math.max(g.start.y, p.y) - rect.top;
+        const picked = new Set<string>(g.additive ? selectedNodes : []);
+        for (const path of pathsRef.current) {
+          for (const n of path.nodes) {
+            const s = toScreenLive(n);
+            if (s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1) picked.add(n.id);
+          }
+        }
+        setSelectedNodes(picked);
+        break;
+      }
+    }
+  };
+
+  /** A second finger landed mid-drag: put the paths and mask back. */
+  const penCancel = (g: PreviewGesture) => {
+    if ((g.kind === 'pen-nodes' || g.kind === 'pen-handle' || g.kind === 'pen-segment') && g.moved) {
+      cancelLivePenPreview();
+      setPaths(g.startPaths);
+      maskRef.current?.set(g.startMask);
+      renderPreview();
+    } else if (g.kind === 'pen-marquee') {
+      setMarquee(null);
+    }
+  };
+
+  /** Double-click / double-tap on a curved segment straightens it. */
+  const penDoubleTap = (p: GesturePoint, e: React.PointerEvent) => {
+    const hit = hitTestPen(p, e.pointerType);
+    if (hit.kind !== 'segment') return;
+    const prev = pathsRef.current;
+    const path = prev.find((pp) => pp.id === hit.pathId);
+    if (!path || (!path.nodes[hit.index].hout && !path.nodes[segmentEnd(path, hit.index)].hin)) return;
+    commitPen(prev.map((pp) => (pp.id === hit.pathId ? resetSegment(pp, hit.index) : pp)), prev);
+  };
+
+  penKeysRef.current = (e: KeyboardEvent) => {
+    if (mode !== 'pen') return false;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return false;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      deleteSelectedNodes();
+      return true;
+    }
+    if (e.key === 'Enter' && drawingPathId) {
+      closePath(drawingPathId);
+      return true;
+    }
+    if (e.key === 'Escape' && (selectedNodes.size > 0 || drawingPathId || activeSeg)) {
+      setSelectedNodes(new Set());
+      setDrawingPathId(null);
+      setActiveSeg(null);
+      return true;
+    }
+    return false;
+  };
+
   // ─── Pointer input on the preview ─────────────────────────────────────
   // Mouse, pen and one finger drive the active tool; middle/right mouse
   // drag pans; two fingers pinch-zoom and pan. In Tap and AI modes a
@@ -734,6 +1255,11 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
       if (e.button !== 0 || isProcessing || !imgDim) return false;
       const pt = toImage(p);
       if (!pt) return false;
+      if (mode === 'pen') {
+        e.preventDefault();
+        penStart(p, e);
+        return;
+      }
       if (mode === 'brush') {
         const mask = maskRef.current;
         if (!mask) return false;
@@ -771,11 +1297,14 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
           lassoPointsRef.current.push(pt);
           drawLassoOverlay();
         }
-      } else if (dragging) {
+      } else if (g.kind === 'tap') {
+        if (!dragging) return;
         g.moved = true;
         // Touch and pen drags pan; a mouse keeps left-drag inert as before
         if (e.pointerType !== 'mouse') panBy(p.x - g.last.x, p.y - g.last.y);
         g.last = p;
+      } else {
+        penMove(g, p, e, dragging);
       }
     },
     onEnd: (p, e) => {
@@ -789,9 +1318,13 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
         if (e.pointerType !== 'mouse') hideBrushRing();
       } else if (g.kind === 'lasso') {
         finishLasso();
-      } else if (!g.moved && mode === 'click') {
-        const pt = toImage(p);
-        if (pt) removeRegionAt(pt);
+      } else if (g.kind === 'tap') {
+        if (!g.moved && mode === 'click') {
+          const pt = toImage(p);
+          if (pt) removeRegionAt(pt);
+        }
+      } else {
+        penEnd(g, p, e);
       }
     },
     onCancel: () => {
@@ -799,17 +1332,22 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
       gestureRef.current = null;
       if (!g) return;
       if (g.kind === 'pan') setIsPanning(false);
-      if (g.kind === 'brush') {
+      else if (g.kind === 'brush') {
         revertBrushStroke();
         hideBrushRing();
-      }
-      if (g.kind === 'lasso') {
+      } else if (g.kind === 'lasso') {
         lassoPointsRef.current = [];
         clearLassoOverlay();
+      } else {
+        penCancel(g);
       }
+    },
+    onDoubleTap: (p, e) => {
+      if (mode === 'pen') penDoubleTap(p, e);
     },
     onHover: (p) => {
       if (mode === 'brush') showBrushRing(p);
+      if (mode === 'pen' && penTool === 'draw' && drawingPathId) setPenHover(toImage(p));
     },
     onPinch: ({ center, prevCenter, scale }) => {
       const container = containerRef.current;
@@ -871,7 +1409,185 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     if (mode === 'click') return 'cursor-crosshair';
     if (mode === 'brush') return 'cursor-none';
     if (mode === 'lasso') return 'cursor-crosshair';
+    if (mode === 'pen') return penTool === 'draw' ? 'cursor-crosshair' : 'cursor-default';
     return 'cursor-default';
+  };
+
+  // ─── Pen overlay (screen space, so nodes keep their size at any zoom) ──
+  const screenOf = (v: Vec): Vec => ({ x: pan.x + v.x * zoom, y: pan.y + v.y * zoom });
+  const nodeHalf = isMobile ? 6 : 4;
+  const handleRadius = isMobile ? 6 : 4;
+  const penOverlay = mode === 'pen' ? (
+    <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 5 }} data-region="pen-overlay">
+      {paths.map((path) => {
+        const d = pathToSvg(path, screenOf);
+        const isSelected = path.nodes.some((n) => selectedNodes.has(n.id));
+        const color = path.mode === 'keep' ? '#4ade80' : '#f87171';
+        const fill = !path.closed ? 'none' : path.mode === 'keep' ? 'rgba(74, 222, 128, 0.10)' : 'rgba(248, 113, 113, 0.15)';
+        return (
+          <g key={path.id} data-path-id={path.id}>
+            <path d={d} fill={fill} stroke="rgba(0, 0, 0, 0.75)" strokeWidth={3.5} strokeLinejoin="round" />
+            <path
+              d={d}
+              fill="none"
+              stroke={isSelected ? '#60a5fa' : color}
+              strokeWidth={1.5}
+              strokeLinejoin="round"
+              strokeDasharray={path.closed ? undefined : '6 4'}
+            />
+          </g>
+        );
+      })}
+      {drawingPath && penHover && penTool === 'draw' && (() => {
+        const a = screenOf(drawingPath.nodes[drawingPath.nodes.length - 1]);
+        const b = screenOf(penHover);
+        return <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#e5e7eb" strokeWidth={1} strokeDasharray="4 3" />;
+      })()}
+      {handleSegments(paths).map(({ path, index }) => {
+        const [p0, c1, c2, p3] = segmentPoints(path, index).map(screenOf);
+        const a = path.nodes[index];
+        const b = path.nodes[segmentEnd(path, index)];
+        return (
+          <g key={`${path.id}-h${index}`}>
+            {a.hout && (
+              <>
+                <line x1={p0.x} y1={p0.y} x2={c1.x} y2={c1.y} stroke="#93c5fd" strokeWidth={1} />
+                <circle cx={c1.x} cy={c1.y} r={handleRadius} fill="#1e3a8a" stroke="#ffffff" strokeWidth={1.25} data-handle={`${a.id}:hout`} />
+              </>
+            )}
+            {b.hin && (
+              <>
+                <line x1={p3.x} y1={p3.y} x2={c2.x} y2={c2.y} stroke="#93c5fd" strokeWidth={1} />
+                <circle cx={c2.x} cy={c2.y} r={handleRadius} fill="#1e3a8a" stroke="#ffffff" strokeWidth={1.25} data-handle={`${b.id}:hin`} />
+              </>
+            )}
+          </g>
+        );
+      })}
+      {paths.map((path) =>
+        path.nodes.map((n, i) => {
+          const s = screenOf(n);
+          const isSelected = selectedNodes.has(n.id);
+          const closable = drawingPath?.id === path.id && i === 0 && path.nodes.length >= 3;
+          return (
+            <g key={n.id}>
+              {closable && <circle cx={s.x} cy={s.y} r={nodeHalf + 6} fill="none" stroke="#facc15" strokeWidth={1.5} />}
+              <rect
+                x={s.x - nodeHalf}
+                y={s.y - nodeHalf}
+                width={nodeHalf * 2}
+                height={nodeHalf * 2}
+                fill={isSelected ? '#60a5fa' : '#111827'}
+                stroke="#ffffff"
+                strokeWidth={1.25}
+                data-node-id={n.id}
+                data-selected={isSelected || undefined}
+              />
+            </g>
+          );
+        }),
+      )}
+      {marquee && (
+        <rect
+          x={Math.min(marquee.x0, marquee.x1)}
+          y={Math.min(marquee.y0, marquee.y1)}
+          width={Math.abs(marquee.x1 - marquee.x0)}
+          height={Math.abs(marquee.y1 - marquee.y0)}
+          fill="rgba(96, 165, 250, 0.12)"
+          stroke="#60a5fa"
+          strokeDasharray="4 3"
+        />
+      )}
+    </svg>
+  ) : null;
+
+  // ─── Pen controls ─────────────────────────────────────────────────────
+  const canClosePath = !!drawingPath && drawingPath.nodes.length >= 3;
+  const penControls = (size: 'sm' | 'lg') => {
+    const btn = size === 'lg' ? 'px-3 h-9 text-sm' : 'px-2.5 py-1.5 text-xs';
+    const seg = (active: boolean, tone: 'blue' | 'green' | 'red' = 'blue') =>
+      `${btn} font-medium transition-colors ${
+        active
+          ? tone === 'green' ? 'bg-green-600 text-white' : tone === 'red' ? 'bg-red-600 text-white' : 'bg-blue-600 text-white'
+          : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+      }`;
+    const action = `${btn} font-medium text-gray-200 bg-gray-700 rounded hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap`;
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex rounded overflow-hidden border border-gray-600" role="group" aria-label="Pen tool">
+            <button data-pen-tool="draw" onClick={() => setPenTool('draw')} aria-pressed={penTool === 'draw'} className={seg(penTool === 'draw')}>Draw</button>
+            <button data-pen-tool="edit" onClick={() => setPenTool('edit')} aria-pressed={penTool === 'edit'} className={seg(penTool === 'edit')}>Edit</button>
+          </div>
+          <div className="flex rounded overflow-hidden border border-gray-600" role="group" aria-label="New paths">
+            <button
+              onClick={() => setPenMode('keep')}
+              aria-pressed={penMode === 'keep'}
+              className={seg(penMode === 'keep', 'green')}
+              title="New paths keep what's inside them and remove the rest"
+            >
+              Keep inside
+            </button>
+            <button
+              onClick={() => setPenMode('erase')}
+              aria-pressed={penMode === 'erase'}
+              className={seg(penMode === 'erase', 'red')}
+              title="New paths erase what's inside them"
+            >
+              Erase inside
+            </button>
+          </div>
+          <label className={`flex items-center gap-1.5 ${size === 'lg' ? 'text-sm' : 'text-xs'} text-gray-300 cursor-pointer whitespace-nowrap`} title="Smooth path edges. Off keeps every pixel fully kept or removed.">
+            <input
+              id="input-pen-antialias"
+              type="checkbox"
+              checked={penAntiAlias}
+              onChange={(e) => changePenAntiAlias(e.target.checked)}
+              className="w-4 h-4 rounded bg-gray-700 border-gray-600 accent-blue-500"
+            />
+            Anti-alias
+          </label>
+          <button onClick={() => drawingPath && closePath(drawingPath.id)} disabled={!canClosePath} className={action}>
+            Close path
+          </button>
+          <button onClick={deleteSelectedNodes} disabled={selectedNodes.size === 0} className={action}>
+            Delete {selectedNodes.size > 1 ? `${selectedNodes.size} nodes` : 'node'}
+          </button>
+        </div>
+        {paths.length > 0 && (
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5" data-region="pen-paths">
+            {paths.map((path, i) => (
+              <div key={path.id} className={`flex items-center flex-shrink-0 rounded border border-gray-600 bg-gray-800 ${size === 'lg' ? 'text-sm' : 'text-xs'}`}>
+                <button
+                  onClick={() => setSelectedNodes(new Set(path.nodes.map((n) => n.id)))}
+                  className={`pl-2 pr-1.5 ${size === 'lg' ? 'h-9' : 'py-1'} text-gray-200`}
+                  title="Select every node of this path"
+                >
+                  Path {i + 1}{path.closed ? '' : ' (open)'}
+                </button>
+                <button
+                  onClick={() => togglePathMode(path.id)}
+                  className={`px-1.5 py-0.5 rounded font-semibold ${size === 'lg' ? 'text-xs' : 'text-[11px]'} ${path.mode === 'keep' ? 'bg-green-700 text-green-100' : 'bg-red-700 text-red-100'}`}
+                  title="Switch between keeping and erasing the inside"
+                >
+                  {path.mode === 'keep' ? 'Keep' : 'Erase'}
+                </button>
+                <button
+                  onClick={() => deletePath(path.id)}
+                  className={`${size === 'lg' ? 'px-2.5 h-9' : 'px-1.5 py-1'} text-gray-400 hover:text-red-400`}
+                  aria-label={`Delete path ${i + 1}`}
+                  title="Delete path"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   // ─── Shared pieces ────────────────────────────────────────────────────
@@ -910,7 +1626,10 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
         className={`w-full h-full overflow-hidden bg-gray-900 relative ${getCursorClass()}`}
         style={{ touchAction: 'none' }}
         {...previewGestures}
-        onPointerLeave={(e) => { if (e.pointerType !== 'touch' && !gestureRef.current) hideBrushRing(); }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'touch' && !gestureRef.current) hideBrushRing();
+          if (penHover) setPenHover(null);
+        }}
         onWheel={handleWheel}
         onContextMenu={e => e.preventDefault()}
       >
@@ -954,6 +1673,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
             willChange: 'left, top, width, height',
           }}
         />
+        {penOverlay}
         {isMobile && (
           <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 text-[11px] text-gray-300 pointer-events-none">
             Pinch to zoom · two fingers to pan
@@ -1058,6 +1778,8 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
               <span className="text-xs text-gray-400 w-10 text-right">{brushSize}px</span>
             </div>
           );
+        case 'pen':
+          return penControls('lg');
       }
     })();
 
@@ -1088,14 +1810,14 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
             style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
           >
             {/* Mode switch */}
-            <div className="grid grid-cols-4 gap-1 p-1 bg-gray-900 rounded-lg" role="tablist">
+            <div className="grid grid-cols-5 gap-1 p-1 bg-gray-900 rounded-lg" role="tablist">
               {MOBILE_MODES.map(({ key, label }) => (
                 <button
                   key={key}
                   data-mode={key}
                   role="tab"
                   aria-selected={mode === key}
-                  onClick={() => setMode(key)}
+                  onClick={() => changeMode(key)}
                   className={`h-9 rounded-md text-sm font-medium transition-colors ${
                     mode === key ? 'bg-blue-600 text-white' : 'text-gray-400'
                   }`}
@@ -1132,7 +1854,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
             <button
               key={key}
               data-mode={key}
-              onClick={() => setMode(key)}
+              onClick={() => changeMode(key)}
               className={`flex-1 px-3 py-2.5 text-xs font-medium transition-colors border-b-2 ${
                 mode === key
                   ? 'border-blue-500 text-blue-400 bg-gray-700/50'
@@ -1252,6 +1974,17 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
                 {eraseRestoreToggle(lassoMode, setLassoMode, 'sm')}
                 <span className="text-xs text-gray-500">Draw around an area, then release to apply</span>
               </div>
+            </div>
+          )}
+
+          {mode === 'pen' && (
+            <div className="space-y-2">
+              <p className="text-xs text-gray-400">
+                Draw: click to place nodes, then click the first node (or Close path) to finish. Edit: drag nodes
+                (Shift-click or drag a box to select several), drag a segment to bend it and its two handles to
+                fine-tune, double-click a segment to straighten it. Paths apply when you switch tools or Apply.
+              </p>
+              {penControls('sm')}
             </div>
           )}
 

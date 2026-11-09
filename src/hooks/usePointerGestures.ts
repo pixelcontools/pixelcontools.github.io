@@ -39,7 +39,8 @@ export interface PointerGestureOptions {
 const TAP_SLOP_TOUCH = 10;
 const TAP_SLOP_MOUSE = 4;
 const TAP_MAX_MS = 500;
-const DOUBLE_TAP_MS = 320;
+/** Measured lift to lift, so it includes the second press (Android allows 300 ms lift to press). */
+const DOUBLE_TAP_MS = 400;
 const DOUBLE_TAP_DIST = 40;
 
 const midpoint = (a: GesturePoint, b: GesturePoint): GesturePoint => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });

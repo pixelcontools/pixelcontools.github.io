@@ -78,6 +78,23 @@ export function regionEquals(mask: Uint8Array, maskW: number, r: Rect, data: Uin
   return true;
 }
 
+/** Bounding box of the pixels where two same-size masks differ, or null when they're equal. */
+export function diffBounds(a: Uint8Array, b: Uint8Array, w: number, h: number): Rect | null {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      if (a[row + x] !== b[row + x]) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        y1 = y;
+      }
+    }
+  }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
 export function masksEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
