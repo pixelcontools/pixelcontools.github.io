@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import { usePointerGestures } from '../../hooks/usePointerGestures';
-import { clampZoom } from '../../utils/zoom';
+import { clampZoom, formatZoom, roundZoom, zoomInStep, zoomOutStep } from '../../utils/zoom';
 import GridOverlay from './GridOverlay';
 import DragInfoTooltip from './DragInfoTooltip';
 
@@ -428,15 +428,8 @@ function CanvasRenderer() {
 
     const direction = e.deltaY > 0 ? -1 : 1;
     const currentZoom = project.viewport.zoom;
-    const zoomLevels = [25, 33, 50, 66, 75, 100, 125, 150, 200, 400, 800, 1600, 3200];
-
-    let newZoom = currentZoom;
-    if (direction > 0) {
-      newZoom = zoomLevels.find((z) => z > currentZoom) || zoomLevels[zoomLevels.length - 1];
-    } else {
-      newZoom =
-        [...zoomLevels].reverse().find((z) => z < currentZoom) || zoomLevels[0];
-    }
+    // Presets, plus continuous steps below the smallest one
+    const newZoom = direction > 0 ? zoomInStep(currentZoom) : zoomOutStep(currentZoom);
 
     // console.log(`[DEBUG] Mouse wheel zoom: ${currentZoom}% -> ${newZoom}%`);
     setViewport({ zoom: newZoom });
@@ -525,7 +518,7 @@ function CanvasRenderer() {
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
       const oldZoom = viewport.zoom / 100;
-      const newZoomPct = clampZoom(viewport.zoom * scale);
+      const newZoomPct = clampZoom(roundZoom(viewport.zoom * scale));
       const newZoom = newZoomPct / 100;
       // Keep the canvas point that was under the previous midpoint under the current one
       const worldX = canvas.width / 2 + (prevCenter.x - cx) / oldZoom + viewport.panX;
@@ -768,7 +761,7 @@ function CanvasRenderer() {
       {/* Coordinate Display */}
       <div id="canvas-status-bar" className="absolute bottom-4 right-4 bg-panel-bg border border-border rounded px-3 py-2 text-xs text-gray-400 space-y-1" aria-label="Canvas status">
         <div>Canvas: {project.canvas.width}x{project.canvas.height}</div>
-        <div>Zoom: {project.viewport.zoom}%</div>
+        <div>Zoom: {formatZoom(project.viewport.zoom)}%</div>
         <div>Layers: {project.layers.length}</div>
         {hoverCoords && <div>Coords: ({hoverCoords.x}, {hoverCoords.y})</div>}
         <div className="text-gray-500 text-xs mt-2 pt-2 border-t border-border">Middle-click to pan</div>

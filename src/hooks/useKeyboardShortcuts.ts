@@ -5,6 +5,7 @@
 
 import { useEffect, useRef } from 'react';
 import useCompositorStore from '../store/compositorStore';
+import { zoomInStep, zoomOutStep } from '../utils/zoom';
 
 export function useKeyboardShortcuts() {
   const project = useCompositorStore((state) => state.project);
@@ -202,7 +203,10 @@ export function useKeyboardShortcuts() {
         event.preventDefault();
         const currentZoom = project.viewport.zoom;
         const zoomLevels = [25, 50, 100, 200, 400, 800, 1600];
-        const nextZoom = zoomLevels.find((z) => z > currentZoom) || zoomLevels[zoomLevels.length - 1];
+        // Below the first level, step continuously back up to it
+        const nextZoom = currentZoom < zoomLevels[0]
+          ? zoomInStep(currentZoom)
+          : zoomLevels.find((z) => z > currentZoom) || zoomLevels[zoomLevels.length - 1];
         // console.log(`[DEBUG] Zoom in triggered by + - ${currentZoom}% -> ${nextZoom}%`);
         setViewport({ zoom: nextZoom });
         return;
@@ -212,7 +216,8 @@ export function useKeyboardShortcuts() {
         event.preventDefault();
         const currentZoom = project.viewport.zoom;
         const zoomLevels = [25, 50, 100, 200, 400, 800, 1600];
-        const nextZoom = [...zoomLevels].reverse().find((z) => z < currentZoom) || zoomLevels[0];
+        // Past the first level, keep zooming out continuously
+        const nextZoom = [...zoomLevels].reverse().find((z) => z < currentZoom) ?? zoomOutStep(currentZoom);
         // console.log(`[DEBUG] Zoom out triggered by - - ${currentZoom}% -> ${nextZoom}%`);
         setViewport({ zoom: nextZoom });
         return;
