@@ -16,22 +16,35 @@ const serveHelpPage: Plugin = {
   },
 }
 
+// @imgly/background-removal imports onnxruntime-web and then points
+// ort.env.wasm.wasmPaths at the WASM it downloads from the IMG.LY CDN. The
+// package's default "bundle" builds reference the ~23 MB .wasm via
+// import.meta.url, which would copy it into docs/. Alias to the slim builds
+// that load WASM only from wasmPaths. (Marking onnxruntime as external instead
+// leaves a bare `import("onnxruntime-web")` in the bundle, which no browser
+// can resolve — that broke AI removal in production.)
+const ortDist = (file: string) => resolve(__dirname, 'node_modules/onnxruntime-web/dist', file)
+
 // https://vitejs.dev/config/
 export default defineConfig({
   base: '/',
   plugins: [react(), serveHelpPage],
+  resolve: {
+    alias: [
+      { find: /^onnxruntime-web$/, replacement: ortDist('ort.min.mjs') },
+      { find: /^onnxruntime-web\/webgpu$/, replacement: ortDist('ort.webgpu.min.mjs') },
+    ],
+  },
   server: {
     port: 5173,
     strictPort: false,
   },
+  preview: {
+    // Allow previews through tunnels (e.g. *.trycloudflare.com) for phone testing.
+    allowedHosts: true,
+  },
   build: {
     outDir: 'docs',
     sourcemap: true,
-    rollupOptions: {
-      // Externalize onnxruntime-web: @imgly/background-removal loads the ONNX
-      // runtime + WASM + model from IMG.LY CDN at runtime, so we don't need to
-      // bundle the ~23 MB WASM or ~800 KB ORT JS into our output.
-      external: [/^onnxruntime/],
-    },
   },
 })
