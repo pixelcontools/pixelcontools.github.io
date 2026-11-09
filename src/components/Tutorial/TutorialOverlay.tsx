@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useIsMobile } from '../../hooks/useIsMobile';
 
 export interface TutorialStep {
   /** CSS selector for the element to highlight (null = center screen) */
@@ -87,49 +87,49 @@ const MOBILE_STEPS: TutorialStep[] = [
   {
     target: null,
     title: 'Welcome to PixelConnect',
-    description: 'A pixel-art compositor and image editor, optimized for mobile. This quick tour will show you around. Tap Next to continue.',
+    description: 'A pixel-art compositor and image editor that works by touch too. This quick tour shows you around. Tap Next to continue.',
     placement: 'center',
   },
   {
-    target: '[data-region="toolbar"]',
-    title: 'Toolbar',
-    description: 'Two rows: top has project name, file ops, and undo/redo. Bottom row has grid, borders, tools toggles, and zoom controls.',
+    target: '[data-region="mobile-topbar"]',
+    title: 'Top bar',
+    description: 'Tap the name to rename your project. Undo and redo sit next to it, and the ⋯ menu has New, Save, Open, the pixel grid and help.',
     placement: 'bottom',
   },
   {
     target: '[data-region="canvas"]',
     title: 'Canvas',
-    description: 'One-finger to pan, pinch to zoom. Tap a layer to select it, then drag to move. Drop or upload images to add layers.',
+    description: 'Drag with one finger to pan, or to move a selected, unlocked layer. Pinch to zoom, double-tap to fit, and tap a layer to select it.',
     placement: 'center',
   },
   {
-    target: '#btn-mobile-layers-toggle',
-    title: 'Layers Panel (☰)',
-    description: 'Tap the ☰ button in the bottom-left corner to open the layers drawer. Reorder layers, toggle visibility, and create text or shape layers from here.',
+    target: '#btn-mobile-tab-layers',
+    title: 'Layers',
+    description: 'Show, hide, lock and reorder layers, and set the canvas size.',
     placement: 'top',
   },
   {
-    target: '#btn-mobile-properties-toggle',
-    title: 'Properties Panel (⚙)',
-    description: 'Tap the ⚙ button in the bottom-right corner. Adjust opacity, position, canvas size, and background color.',
+    target: '#btn-mobile-tab-edit',
+    title: 'Edit',
+    description: 'Position, opacity and colors of the selected layer.',
     placement: 'top',
   },
   {
-    target: '#btn-mobile-properties-toggle',
-    title: 'Modify Tools',
-    description: 'With a layer selected, open Properties (⚙) to find the Modify section with these tools:\n\n• Transparency Mask — Remove a color and make it transparent.\n• Crop — Trim the layer to a smaller region.\n• Pixelator / Resize — Resize an image or convert it to pixel art with palette matching and dithering.\n• BG Removal — Remove backgrounds with click, brush, or AI tools.',
+    target: '#btn-mobile-tab-add',
+    title: 'Add',
+    description: 'Add an image from your photos or files, a text layer, or a shape.',
     placement: 'top',
   },
   {
-    target: '[data-region="zoom-controls"]',
-    title: 'Zoom Controls',
-    description: 'Use Fit to Screen to auto-center your canvas, or tap +/− for fine control. Pinch gestures work on the canvas too.',
+    target: '#btn-mobile-tab-tools',
+    title: 'Tools',
+    description: 'Tools for the selected layer:\n\n• BG Removal — AI, tap, lasso, pen or brush.\n• Crop — Trim the layer.\n• Flip / Rotate — Mirror or turn it.\n• Pixelator — Resize, or convert to pixel art.\n• Transparency — Make a color transparent.',
     placement: 'top',
   },
   {
     target: null,
     title: 'You\'re all set!',
-    description: 'Drop an image onto the canvas to get started, or use the Pixelator tool (in the file menu) to convert images to pixel art. Reopen this tour anytime from the ? button in the toolbar.',
+    description: 'Add an image to get started. You can reopen this tour anytime from the ⋯ menu.',
     placement: 'center',
   },
 ];
@@ -142,20 +142,21 @@ interface TutorialOverlayProps {
 }
 
 function TutorialOverlay({ isOpen, onClose }: TutorialOverlayProps) {
-  const isPortrait = usePortraitMode();
-  const steps = isPortrait ? MOBILE_STEPS : DESKTOP_STEPS;
+  const isMobile = useIsMobile();
+  const steps = isMobile ? MOBILE_STEPS : DESKTOP_STEPS;
   const [currentStep, setCurrentStep] = useState(0);
   const [spotlightRect, setSpotlightRect] = useState<DOMRect | null>(null);
 
   // Ref to measure actual tooltip height for positioning
   const tooltipRef = useRef<HTMLDivElement>(null);
 
-  const step = steps[currentStep];
+  // Clamp: rotating a phone mid-tour can switch to a shorter step list
+  const step = steps[Math.min(currentStep, steps.length - 1)];
 
   // Compute spotlight rect for the current step's target
   const updateSpotlight = useCallback(() => {
     if (!isOpen) return;
-    const selector = (isPortrait && step.mobileTarget !== undefined) ? step.mobileTarget : step.target;
+    const selector = (isMobile && step.mobileTarget !== undefined) ? step.mobileTarget : step.target;
     if (!selector) {
       setSpotlightRect(null);
       return;
@@ -166,7 +167,7 @@ function TutorialOverlay({ isOpen, onClose }: TutorialOverlayProps) {
     } else {
       setSpotlightRect(null);
     }
-  }, [isOpen, step, isPortrait]);
+  }, [isOpen, step, isMobile]);
 
   useEffect(() => {
     updateSpotlight();
@@ -207,7 +208,7 @@ function TutorialOverlay({ isOpen, onClose }: TutorialOverlayProps) {
     onClose();
   };
 
-  const placement = (isPortrait && step.mobilePlacement) ? step.mobilePlacement : (step.placement || 'bottom');
+  const placement = (isMobile && step.mobilePlacement) ? step.mobilePlacement : (step.placement || 'bottom');
 
   // Compute tooltip position — always clamped to stay in viewport
   const getTooltipStyle = (): React.CSSProperties => {

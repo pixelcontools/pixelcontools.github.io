@@ -5,7 +5,7 @@ import GeoPixelsPaletteModal from './GeoPixelsPaletteModal';
 import GradientPickerModal from './GradientPickerModal';
 import GroupNoiseModal from './GroupNoiseModal';
 import SamplingMaskModal from './SamplingMaskModal';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useStackedLayout } from '../../hooks/useIsMobile';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import PixelatorWorker from '../../workers/pixelator.worker?worker';
@@ -75,7 +75,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   const updateLayer = useCompositorStore((state) => state.updateLayer);
   const layers = useCompositorStore((state) => state.project.layers);
   const cropCanvasToLayers = useCompositorStore((state) => state.cropCanvasToLayers);
-  const isPortrait = usePortraitMode();
+  // Stack panes on a portrait phone; a landscape phone keeps them side by side
+  const isStacked = useStackedLayout();
 
   // State
   const [targetHeight, setTargetHeight] = useState<number>(128);
@@ -1169,9 +1170,9 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
 
   return (
     <DraggableModal isOpen={isOpen} title="Pixelator" onClose={onClose} noPadding={true} modalId="modal-pixelator" children={() => (
-      <div className={`${isPortrait ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
+      <div className={`${isStacked ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
         {/* Controls */}
-        <div className={`${isPortrait ? 'border-t max-h-[45vh]' : 'w-72 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden`}>
+        <div className={`${isStacked ? 'border-t max-h-[45vh]' : 'w-72 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden`}>
           {/* Scrollable content area */}
           <div className="overflow-y-auto flex-1 p-4 space-y-6 text-gray-200">
 

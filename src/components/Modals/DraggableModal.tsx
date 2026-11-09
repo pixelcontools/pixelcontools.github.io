@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useIsMobile } from '../../hooks/useIsMobile';
 
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
 
@@ -240,9 +240,9 @@ const MobileOrDraggable: React.FC<{
   modalId, title, onClose, position, size, noPadding,
   setIsDragging, dragStartRef, handleResizeMouseDown, headerActions, children,
 }) => {
-  const isPortrait = usePortraitMode();
+  const isMobile = useIsMobile();
 
-  if (isPortrait) {
+  if (isMobile) {
     // Mobile: centered overlay with backdrop
     return createPortal(
       <div className="fixed inset-0 z-[300] flex items-center justify-center">

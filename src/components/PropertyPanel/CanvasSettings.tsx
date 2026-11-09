@@ -6,12 +6,12 @@ import { savePreferences, loadPreferences } from '../../hooks/useLocalStorage';
  * Canvas settings component
  * Allows configuration of canvas size and background
  */
-function CanvasSettings() {
+function CanvasSettings({ defaultCollapsed = false }: { defaultCollapsed?: boolean }) {
   const canvas = useCompositorStore((state) => state.project.canvas);
   const layers = useCompositorStore((state) => state.project.layers);
   const setCanvasConfig = useCompositorStore((state) => state.setCanvasConfig);
   const cropCanvasToLayers = useCompositorStore((state) => state.cropCanvasToLayers);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
   const [displayWidth, setDisplayWidth] = useState(String(canvas.width));
   const [displayHeight, setDisplayHeight] = useState(String(canvas.height));
 

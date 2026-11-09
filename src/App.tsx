@@ -7,6 +7,9 @@ import DebugHistoryModal from './components/DebugMenu/DebugHistoryModal';
 import TextLayerModal from './components/Modals/TextLayerModal';
 import ShapeModal from './components/Modals/ShapeModal';
 import ToolModals from './components/Modals/ToolModals';
+import MobileTopBar from './components/MobileShell/MobileTopBar';
+import MobileTabBar, { MobileSheet } from './components/MobileShell/MobileTabBar';
+import MobileSheets from './components/MobileShell/MobileSheets';
 import useCompositorStore from './store/compositorStore';
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts';
 import useAutoHistory from './hooks/useAutoHistory';
@@ -14,8 +17,9 @@ import useDebugMenu from './hooks/useDebugMenu';
 import { useAutoSave } from './hooks/useAutoSave';
 import { useAutoResetZoom } from './hooks/useAutoResetZoom';
 import { useInitializePreferences } from './hooks/useLocalStorage';
-import { usePortraitMode } from './hooks/usePortraitMode';
+import { useIsMobile } from './hooks/useIsMobile';
 import { Layer } from './types/compositor.types';
+import { addImageFilesAsLayers } from './utils/imageImport';
 import TutorialOverlay, { useTutorialFirstVisit } from './components/Tutorial/TutorialOverlay';
 
 /**
@@ -25,20 +29,22 @@ import TutorialOverlay, { useTutorialFirstVisit } from './components/Tutorial/Tu
 function App() {
   const project = useCompositorStore((state) => state.project);
   const isDirty = useCompositorStore((state) => state.isDirty);
-  
+
   // Text layer modal state
   const [isTextModalOpen, setIsTextModalOpen] = useState(false);
   const [editingTextLayer, setEditingTextLayer] = useState<Layer | undefined>(undefined);
-  
+
   // Shape layer modal state
   const [isShapeModalOpen, setIsShapeModalOpen] = useState(false);
   const [editingShapeLayer, setEditingShapeLayer] = useState<Layer | undefined>(undefined);
 
-  // Portrait/mobile layout
-  const isPortrait = usePortraitMode();
+  // Phone layout: top bar, bottom tab bar and bottom sheets instead of side panels
+  const isMobile = useIsMobile();
   const { showTutorial, setShowTutorial, isFirstVisit } = useTutorialFirstVisit();
-  const [showLayersDrawer, setShowLayersDrawer] = useState(false);
-  const [showPropertiesDrawer, setShowPropertiesDrawer] = useState(false);
+  const [mobileSheet, setMobileSheet] = useState<MobileSheet | null>(null);
+  useEffect(() => {
+    if (!isMobile) setMobileSheet(null);
+  }, [isMobile]);
 
   // Initialize preferences from localStorage
   useInitializePreferences();
@@ -104,44 +110,8 @@ function App() {
   const [isDroppingFile, setIsDroppingFile] = useState(false);
   const canvasDropRef = useRef<HTMLDivElement>(null);
 
-  const handleDroppedFiles = useCallback(async (files: FileList) => {
-    for (const file of Array.from(files)) {
-      if (!file.type.startsWith('image/')) continue;
-      try {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = (e) => resolve(e.target?.result as string);
-          reader.onerror = () => reject(new Error('Failed to read file'));
-          reader.readAsDataURL(file);
-        });
-        const img = new Image();
-        img.src = dataUrl;
-        await new Promise<void>((resolve, reject) => {
-          img.onload = () => resolve();
-          img.onerror = () => reject(new Error('Failed to load image'));
-        });
-        const store = useCompositorStore.getState();
-        store.addLayer({
-          name: file.name,
-          imageData: dataUrl,
-          x: 0,
-          y: 0,
-          zIndex: store.project.layers.length,
-          visible: true,
-          locked: false,
-          opacity: 1.0,
-          width: img.naturalWidth,
-          height: img.naturalHeight,
-        });
-        // Select the newly added layer
-        const layers = useCompositorStore.getState().project.layers;
-        if (layers.length > 0) {
-          useCompositorStore.getState().selectLayer(layers[layers.length - 1].id, false);
-        }
-      } catch (err) {
-        console.error(`Error loading dropped image ${file.name}:`, err);
-      }
-    }
+  const handleDroppedFiles = useCallback((files: FileList) => {
+    addImageFilesAsLayers(files);
   }, []);
 
   useEffect(() => {
@@ -200,42 +170,31 @@ function App() {
 
   // Initialize debug menu
   const { isOpen: isDebugMenuOpen, setIsOpen: setIsDebugMenuOpen } = useDebugMenu();
-  
-  // Handle opening text modal for new or existing layer
-  const handleOpenTextModal = (layer?: Layer) => {
-    setEditingTextLayer(layer);
-    setIsTextModalOpen(true);
-  };
-  
+
   const handleCloseTextModal = () => {
     setIsTextModalOpen(false);
     setEditingTextLayer(undefined);
   };
-  
-  // Handle opening shape modal for new or existing layer
-  const handleOpenShapeModal = (layer?: Layer) => {
-    setEditingShapeLayer(layer);
-    setIsShapeModalOpen(true);
-  };
-  
+
   const handleCloseShapeModal = () => {
     setIsShapeModalOpen(false);
     setEditingShapeLayer(undefined);
   };
-  
-  // Expose text modal handler globally so Toolbar and LayerItem can access it
+
+  // Expose the text and shape editors globally so the toolbar, layer rows,
+  // canvas icons and the phone Add sheet can open them
   useEffect(() => {
-    (window as any).openTextLayerModal = handleOpenTextModal;
-    return () => {
-      delete (window as any).openTextLayerModal;
+    window.openTextLayerModal = (layer?: Layer) => {
+      setEditingTextLayer(layer);
+      setIsTextModalOpen(true);
     };
-  }, []);
-  
-  // Expose shape modal handler globally so Toolbar and LayerItem can access it
-  useEffect(() => {
-    (window as any).openShapeModal = handleOpenShapeModal;
+    window.openShapeModal = (layer?: Layer) => {
+      setEditingShapeLayer(layer);
+      setIsShapeModalOpen(true);
+    };
     return () => {
-      delete (window as any).openShapeModal;
+      delete window.openTextLayerModal;
+      delete window.openShapeModal;
     };
   }, []);
 
@@ -255,106 +214,51 @@ function App() {
 
   // Update document title with project name and dirty indicator
   useEffect(() => {
-    const title = isDirty 
+    const title = isDirty
       ? `● ${project.projectName} - PixelConnect`
       : `${project.projectName} - PixelConnect`;
     document.title = title;
   }, [project.projectName, isDirty]);
 
+  const dropOverlay = isDroppingFile && (
+    <div className="absolute inset-0 z-[300] bg-black/60 flex items-center justify-center pointer-events-none rounded">
+      <div className="border-4 border-dashed border-blue-400 rounded-2xl px-12 py-10 bg-gray-900/80 text-center">
+        <div className="text-5xl mb-3">📂</div>
+        <div className="text-xl font-semibold text-blue-300">Drop image(s) here</div>
+        <div className="text-sm text-gray-400 mt-1">PNG, JPG, GIF, WebP, SVG</div>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="h-screen flex flex-col bg-canvas-bg text-white overflow-hidden">
-      {/* Top Toolbar */}
-      <Toolbar onHelpClick={() => setShowTutorial(true)} />
+    <div className="app-shell flex flex-col bg-canvas-bg text-white overflow-hidden">
+      {/* Top bar */}
+      {isMobile ? (
+        <MobileTopBar onHelpClick={() => setShowTutorial(true)} />
+      ) : (
+        <Toolbar onHelpClick={() => setShowTutorial(true)} />
+      )}
 
       {/* Main Content Area */}
       <div className="flex flex-1 gap-0 overflow-hidden relative">
-        {isPortrait ? (
+        {isMobile ? (
           <>
-            {/* Portrait: Canvas fills full width, panels are overlay drawers */}
+            {/* Phone: the canvas fills the screen; panels open as bottom sheets over it */}
             <div ref={canvasDropRef} className="flex-1 overflow-hidden relative">
               <Canvas />
-              {isDroppingFile && (
-                <div className="absolute inset-0 z-[300] bg-black/60 flex items-center justify-center pointer-events-none rounded">
-                  <div className="border-4 border-dashed border-blue-400 rounded-2xl px-12 py-10 bg-gray-900/80 text-center">
-                    <div className="text-5xl mb-3">📂</div>
-                    <div className="text-xl font-semibold text-blue-300">Drop image(s) here</div>
-                    <div className="text-sm text-gray-400 mt-1">PNG, JPG, GIF, WebP, SVG</div>
-                  </div>
-                </div>
-              )}
+              {dropOverlay}
             </div>
-
-            {/* Hamburger buttons - bottom corners */}
-            <button
-              id="btn-mobile-layers-toggle"
-              onClick={() => { setShowLayersDrawer(!showLayersDrawer); setShowPropertiesDrawer(false); }}
-              className={`fixed bottom-4 left-4 z-[200] w-12 h-12 rounded-full shadow-lg flex items-center justify-center text-lg transition-colors ${
-                showLayersDrawer ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-200 hover:bg-gray-600'
-              }`}
-              aria-label={showLayersDrawer ? 'Close layers panel' : 'Open layers panel'}
-            >
-              ☰
-            </button>
-            <button
-              id="btn-mobile-properties-toggle"
-              onClick={() => { setShowPropertiesDrawer(!showPropertiesDrawer); setShowLayersDrawer(false); }}
-              className={`fixed bottom-4 right-4 z-[200] w-12 h-12 rounded-full shadow-lg flex items-center justify-center text-lg transition-colors ${
-                showPropertiesDrawer ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-200 hover:bg-gray-600'
-              }`}
-              aria-label={showPropertiesDrawer ? 'Close properties panel' : 'Open properties panel'}
-            >
-              ⚙
-            </button>
-
-            {/* Layers Drawer Overlay */}
-            {showLayersDrawer && (
-              <>
-                <div className="fixed inset-0 bg-black/50 z-[150]" onClick={() => setShowLayersDrawer(false)} />
-                <div id="mobile-layers-drawer" className="fixed top-16 left-0 bottom-0 w-72 bg-panel-bg border-r border-border z-[160] overflow-hidden flex flex-col animate-slide-in-left shadow-2xl">
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-border">
-                    <span className="text-sm font-semibold text-gray-300">Layers</span>
-                    <button onClick={() => setShowLayersDrawer(false)} className="text-gray-400 hover:text-white text-lg px-1">✕</button>
-                  </div>
-                  <div className="flex-1 overflow-hidden">
-                    <LayerPanel />
-                  </div>
-                </div>
-              </>
-            )}
-
-            {/* Properties Drawer Overlay */}
-            {showPropertiesDrawer && (
-              <>
-                <div className="fixed inset-0 bg-black/50 z-[150]" onClick={() => setShowPropertiesDrawer(false)} />
-                <div id="mobile-properties-drawer" className="fixed top-16 right-0 bottom-0 w-72 bg-panel-bg border-l border-border z-[160] overflow-hidden flex flex-col animate-slide-in-right shadow-2xl">
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-border">
-                    <span className="text-sm font-semibold text-gray-300">Properties</span>
-                    <button onClick={() => setShowPropertiesDrawer(false)} className="text-gray-400 hover:text-white text-lg px-1">✕</button>
-                  </div>
-                  <div className="flex-1 overflow-hidden">
-                    <PropertyPanel />
-                  </div>
-                </div>
-              </>
-            )}
+            <MobileSheets sheet={mobileSheet} onClose={() => setMobileSheet(null)} />
           </>
         ) : (
           <>
-            {/* Landscape: Normal three-column layout */}
+            {/* Desktop: three columns */}
             <div className="w-64 border-r border-border overflow-hidden flex flex-col">
               <LayerPanel />
             </div>
             <div ref={canvasDropRef} className="flex-1 overflow-hidden relative">
               <Canvas />
-              {isDroppingFile && (
-                <div className="absolute inset-0 z-[300] bg-black/60 flex items-center justify-center pointer-events-none rounded">
-                  <div className="border-4 border-dashed border-blue-400 rounded-2xl px-12 py-10 bg-gray-900/80 text-center">
-                    <div className="text-5xl mb-3">📂</div>
-                    <div className="text-xl font-semibold text-blue-300">Drop image(s) here</div>
-                    <div className="text-sm text-gray-400 mt-1">PNG, JPG, GIF, WebP, SVG</div>
-                  </div>
-                </div>
-              )}
+              {dropOverlay}
             </div>
             <div className="w-64 border-l border-border overflow-hidden flex flex-col">
               <PropertyPanel />
@@ -363,19 +267,27 @@ function App() {
         )}
       </div>
 
+      {isMobile && (
+        <MobileTabBar
+          active={mobileSheet}
+          onSelect={(sheet) => setMobileSheet((current) => (current === sheet ? null : sheet))}
+          onFit={() => window.fitCanvasToScreen?.()}
+        />
+      )}
+
       {/* Debug History Modal (Ctrl+Shift+D) */}
       <DebugHistoryModal
         isOpen={isDebugMenuOpen}
         onClose={() => setIsDebugMenuOpen(false)}
       />
-      
+
       {/* Text Layer Modal */}
       <TextLayerModal
         isOpen={isTextModalOpen}
         onClose={handleCloseTextModal}
         existingLayer={editingTextLayer}
       />
-      
+
       {/* Shape Layer Modal */}
       <ShapeModal
         isOpen={isShapeModalOpen}

@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import useCompositorStore from '../../store/compositorStore';
 import { serializeProject, deserializeProject, exportCanvasToPNG } from '../../utils/projectSerializer';
 import {
@@ -7,12 +8,19 @@ import {
   SavedProjectMeta, SavedProject,
 } from '../../utils/projectStorage';
 
+interface FileOperationsProps {
+  /** 'toolbar': New / Save ▾ / Load ▾ buttons (desktop). 'menu': a plain list for the phone ⋯ menu. */
+  variant?: 'toolbar' | 'menu';
+  /** Called when a menu item is chosen, e.g. to close the menu. */
+  onAction?: () => void;
+}
+
 /**
  * File operations component
  * Handles save/load project, export, new project
  * Save & Load are dropdowns; includes local (IndexedDB) project storage
  */
-function FileOperations() {
+function FileOperations({ variant = 'toolbar', onAction }: FileOperationsProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exportScale, setExportScale] = useState(1);
   const [saveOpen, setSaveOpen] = useState(false);
@@ -210,6 +218,69 @@ function FileOperations() {
     }
   };
 
+  const savedProjectsModal = showSavedProjects && (
+    <SavedProjectsModal
+      onClose={() => setShowSavedProjects(false)}
+      onLoad={handleLoadSavedProject}
+    />
+  );
+
+  if (variant === 'menu') {
+    const item = 'w-full text-left px-4 py-2.5 text-sm text-gray-200 hover:bg-gray-700 active:bg-gray-700';
+    const sub = 'block text-xs text-gray-500';
+    const run = (fn: () => void) => () => {
+      onAction?.();
+      fn();
+    };
+    return (
+      <>
+        <div className="flex flex-col" data-region="file-operations">
+          <button role="menuitem" className={item} onClick={run(handleNewProject)}>New project</button>
+          <button role="menuitem" className={item} onClick={run(handleSaveProjectFile)}>
+            Save project file<span className={sub}>.pixcomp download</span>
+          </button>
+          <div className="flex items-center pr-3">
+            <button role="menuitem" className={`${item} flex-1`} onClick={run(handleExportPNG)}>
+              Export PNG<span className={sub}>at {exportScale}x scale</span>
+            </button>
+            {/* appearance-none: iOS otherwise draws a light native control that ignores the colors */}
+            <div className="relative">
+              <select
+                aria-label="Export scale"
+                value={exportScale}
+                onChange={(e) => setExportScale(parseInt(e.target.value))}
+                className="appearance-none bg-gray-700 text-sm rounded pl-3 pr-7 h-9 text-gray-200 border border-gray-600"
+              >
+                {[1, 2, 4, 8].map(s => <option key={s} value={s}>{s}x</option>)}
+              </select>
+              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-gray-400" aria-hidden="true">▾</span>
+            </div>
+          </div>
+          <button role="menuitem" className={item} onClick={run(handleSaveLocal)}>
+            Save to browser<span className={sub}>Kept in this browser's storage</span>
+          </button>
+          <div className="border-t border-border my-1" />
+          {/* The file input must be clicked within the tap, so it runs before the menu closes */}
+          <button role="menuitem" className={item} onClick={() => { handleLoadFile(); onAction?.(); }}>
+            Open file…<span className={sub}>.pixcomp or an image</span>
+          </button>
+          <button role="menuitem" className={item} onClick={run(handleLoadLocal)}>
+            Open from browser…
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".pixcomp,.json,image/*"
+            onChange={handleFileInputChange}
+            className="hidden"
+          />
+        </div>
+        {savedProjectsModal}
+      </>
+    );
+  }
+
   return (
     <>
       <div className="flex items-center gap-1" data-region="file-operations">
@@ -312,12 +383,7 @@ function FileOperations() {
       </div>
 
       {/* Saved Projects Modal */}
-      {showSavedProjects && (
-        <SavedProjectsModal
-          onClose={() => setShowSavedProjects(false)}
-          onLoad={handleLoadSavedProject}
-        />
-      )}
+      {savedProjectsModal}
     </>
   );
 }
@@ -362,10 +428,10 @@ function SavedProjectsModal({ onClose, onLoad }: { onClose: () => void; onLoad: 
     setRenamingId(null);
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[400] flex items-center justify-center">
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-      <div className="relative bg-panel-bg border border-border rounded-lg shadow-2xl w-[600px] max-h-[80vh] overflow-hidden flex flex-col">
+      <div className="relative bg-panel-bg border border-border rounded-lg shadow-2xl w-[600px] max-w-[calc(100vw-1.5rem)] max-h-[80vh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-border">
           <h2 className="text-sm font-semibold text-gray-200">Saved Projects (Local)</h2>
@@ -428,7 +494,7 @@ function SavedProjectsModal({ onClose, onLoad }: { onClose: () => void; onLoad: 
                   </div>
 
                   {/* Actions */}
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
+                  <div className="flex items-center gap-1 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 transition-opacity flex-shrink-0">
                     <button
                       onClick={() => onLoad(p.id)}
                       className="px-3 py-1.5 text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white rounded transition-colors"
@@ -461,7 +527,8 @@ function SavedProjectsModal({ onClose, onLoad }: { onClose: () => void; onLoad: 
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

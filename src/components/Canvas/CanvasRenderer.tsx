@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import { usePointerGestures } from '../../hooks/usePointerGestures';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { clampZoom, formatZoom, roundZoom, zoomInStep, zoomOutStep } from '../../utils/zoom';
 import GridOverlay from './GridOverlay';
 import DragInfoTooltip from './DragInfoTooltip';
@@ -46,6 +47,9 @@ function CanvasRenderer() {
   const updateLayer = useCompositorStore((state) => state.updateLayer);
   const leftClickPan = useCompositorStore((state) => state.ui.leftClickPan);
   const spaceHeld = useCompositorStore((state) => state.ui.spaceHeld);
+  // Phones hide the status box and the delete/hide/edit icons, which are sized in canvas pixels
+  const isMobile = useIsMobile();
+  const showIcons = showSelectionTools && !isMobile;
 
   // Effective pan mode: XOR of toggle and space key (space temporarily inverts)
   const effectivePanMode = leftClickPan !== spaceHeld;
@@ -639,7 +643,7 @@ function CanvasRenderer() {
                     />
                     
                     {/* Delete Icon (All Layers) */}
-                    {showSelectionTools && selectedLayerIds.includes(layer.id) && selectedLayerIds.length === 1 && (
+                    {showIcons && selectedLayerIds.includes(layer.id) && selectedLayerIds.length === 1 && (
                       <g
                         className="selection-tool-icon"
                         transform={`translate(${x + 4}, ${y - 14})`}
@@ -664,7 +668,7 @@ function CanvasRenderer() {
                     )}
 
                     {/* Visibility Toggle Icon (All Layers) */}
-                    {showSelectionTools && selectedLayerIds.includes(layer.id) && selectedLayerIds.length === 1 && (
+                    {showIcons && selectedLayerIds.includes(layer.id) && selectedLayerIds.length === 1 && (
                       <g
                         className="selection-tool-icon"
                         transform={`translate(${x + 14}, ${y - 14})`}
@@ -695,7 +699,7 @@ function CanvasRenderer() {
                     )}
 
                     {/* Edit Icon (Text or Shape) */}
-                    {showSelectionTools && showEditIcon && (
+                    {showIcons && showEditIcon && (
                       <g
                         className="selection-tool-icon"
                         transform={`translate(${x + 24}, ${y - 14})`}
@@ -758,18 +762,30 @@ function CanvasRenderer() {
         />
       </div>
 
-      {/* Coordinate Display */}
-      <div id="canvas-status-bar" className="absolute bottom-4 right-4 bg-panel-bg border border-border rounded px-3 py-2 text-xs text-gray-400 space-y-1" aria-label="Canvas status">
-        <div>Canvas: {project.canvas.width}x{project.canvas.height}</div>
-        <div>Zoom: {formatZoom(project.viewport.zoom)}%</div>
-        <div>Layers: {project.layers.length}</div>
-        {hoverCoords && <div>Coords: ({hoverCoords.x}, {hoverCoords.y})</div>}
-        <div className="text-gray-500 text-xs mt-2 pt-2 border-t border-border">Middle-click to pan</div>
-      </div>
+      {/* Coordinate Display (desktop) / zoom chip (phone) */}
+      {isMobile ? (
+        <button
+          id="canvas-zoom-chip"
+          onClick={() => window.fitCanvasToScreen?.()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-2 left-2 px-2.5 py-1 rounded-full bg-black/60 text-xs text-gray-200"
+          aria-label={`Zoom ${formatZoom(project.viewport.zoom)}%. Tap to fit.`}
+        >
+          {formatZoom(project.viewport.zoom)}% · Fit
+        </button>
+      ) : (
+        <div id="canvas-status-bar" className="absolute bottom-4 right-4 bg-panel-bg border border-border rounded px-3 py-2 text-xs text-gray-400 space-y-1" aria-label="Canvas status">
+          <div>Canvas: {project.canvas.width}x{project.canvas.height}</div>
+          <div>Zoom: {formatZoom(project.viewport.zoom)}%</div>
+          <div>Layers: {project.layers.length}</div>
+          {hoverCoords && <div>Coords: ({hoverCoords.x}, {hoverCoords.y})</div>}
+          <div className="text-gray-500 text-xs mt-2 pt-2 border-t border-border">Middle-click to pan</div>
+        </div>
+      )}
 
       {/* Selected Layers Info */}
       {selectedLayerIds.length > 0 && (
-        <div id="canvas-selection-info" className="absolute top-4 right-4 bg-panel-bg border border-blue-600 rounded px-3 py-2 text-xs text-blue-400" aria-live="polite">
+        <div id="canvas-selection-info" className={`absolute ${isMobile ? 'top-2 right-2 px-2.5 py-1 rounded-full pointer-events-none' : 'top-4 right-4 px-3 py-2 rounded'} bg-panel-bg border border-blue-600 text-xs text-blue-400`} aria-live="polite">
           Selected: {selectedLayerIds.length} layer{selectedLayerIds.length !== 1 ? 's' : ''}
         </div>
       )}

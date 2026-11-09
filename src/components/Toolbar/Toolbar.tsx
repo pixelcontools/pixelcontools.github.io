@@ -5,7 +5,7 @@ import ZoomControls from './ZoomControls';
 import FileOperations from './FileOperations';
 import HistoryControls from './HistoryControls';
 import GridToggle from './GridToggle';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useIsMobile } from '../../hooks/useIsMobile';
 
 /**
  * Top toolbar component
@@ -25,7 +25,7 @@ function Toolbar({ onHelpClick }: { onHelpClick?: () => void }) {
   const [isEditingName, setIsEditingName] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [tempName, setTempName] = useState(project.projectName);
-  const isPortrait = usePortraitMode();
+  const isMobile = useIsMobile();
 
   // Sync border settings to localStorage
   useEffect(() => {
@@ -218,7 +218,7 @@ function Toolbar({ onHelpClick }: { onHelpClick?: () => void }) {
         </div>
 
         {/* Desktop: Grid/Borders/Tools + Zoom all on row 1 */}
-        {!isPortrait && (
+        {!isMobile && (
           <>
             <div className="w-px h-6 bg-border"></div>
             <div className="flex items-center gap-2">
@@ -232,7 +232,7 @@ function Toolbar({ onHelpClick }: { onHelpClick?: () => void }) {
       </div>
 
       {/* Row 2: Portrait only — Grid/Borders/Tools + Zoom */}
-      {isPortrait && (
+      {isMobile && (
         <div className="flex items-center gap-2 flex-wrap mt-2 pt-2 border-t border-border justify-between">
           <div className="flex items-center gap-2 flex-wrap">
             {gridBorderToolsControls}
