@@ -243,40 +243,40 @@ const MobileOrDraggable: React.FC<{
   const isMobile = useIsMobile();
 
   if (isMobile) {
-    // Mobile: centered overlay with backdrop
+    // Phone: a full-screen tool screen. Close on the left, then the title and any
+    // header actions (e.g. Apply), so the browser's own bars never hide them.
     return createPortal(
-      <div className="fixed inset-0 z-[300] flex items-center justify-center">
-        {/* Backdrop */}
-        <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-        {/* Modal */}
-        <div
-          id={modalId}
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          data-region={modalId || 'modal'}
-          className="relative flex flex-col bg-panel-bg border border-border rounded-lg shadow-2xl overflow-hidden"
-          style={{ width: '95vw', height: '90vh', maxWidth: '1200px', maxHeight: '95vh', zIndex: 301 }}
-        >
-          {/* Header — not draggable */}
-          <div className="flex items-center justify-between px-3 py-2 bg-canvas-bg border-b border-border select-none flex-shrink-0">
-            <h3 className="text-sm font-semibold text-gray-200 flex-1 min-w-0 truncate">{title}</h3>
-            {headerActions}
-            <button
-              id={modalId ? `${modalId}-close` : undefined}
-              onClick={onClose}
-              className="text-gray-400 hover:text-white focus:outline-none p-1 rounded hover:bg-gray-700 transition-colors"
-              aria-label={`Close ${title}`}
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-          {/* Content */}
-          <div className={`${noPadding ? '' : 'p-4'} text-gray-300 ${noPadding ? 'overflow-hidden' : 'overflow-auto'} flex-1`}>
-            {children}
-          </div>
+      <div
+        id={modalId}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        data-region={modalId || 'modal'}
+        className="fixed inset-0 z-[300] flex flex-col bg-panel-bg"
+        style={{
+          paddingTop: 'env(safe-area-inset-top)',
+          paddingLeft: 'env(safe-area-inset-left)',
+          paddingRight: 'env(safe-area-inset-right)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+        }}
+      >
+        <div className="flex items-center gap-1 pl-1 pr-2 h-12 bg-canvas-bg border-b border-border select-none flex-shrink-0">
+          <button
+            id={modalId ? `${modalId}-close` : undefined}
+            onClick={onClose}
+            className="w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-700 focus:outline-none transition-colors"
+            aria-label={`Close ${title}`}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+          <h3 className="text-sm font-semibold text-gray-200 flex-1 min-w-0 truncate">{title}</h3>
+          {headerActions}
+        </div>
+        {/* Content */}
+        <div className={`${noPadding ? '' : 'p-4'} text-gray-300 ${noPadding ? 'overflow-hidden' : 'overflow-auto'} flex-1 min-h-0`}>
+          {children}
         </div>
       </div>,
       document.body

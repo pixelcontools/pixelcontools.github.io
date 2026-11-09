@@ -1836,7 +1836,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
             id="btn-bg-apply"
             onClick={handleApply}
             disabled={isProcessing || !hasChanges}
-            className="px-4 h-8 mr-1 text-sm font-semibold text-white bg-blue-600 rounded-md disabled:opacity-40"
+            className="px-4 h-9 text-sm font-semibold text-white bg-blue-600 rounded-md disabled:opacity-40"
           >
             Apply
           </button>
@@ -1845,10 +1845,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
         <div className="flex flex-col h-full text-gray-200">
           {errorBanner}
           {previewArea}
-          <div
-            className="border-t border-gray-700 bg-panel-bg px-3 pt-2 space-y-2"
-            style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
-          >
+          <div className="border-t border-gray-700 bg-panel-bg px-3 py-2 space-y-2">
             {/* Mode switch */}
             <div className="grid grid-cols-5 gap-1 p-1 bg-gray-900 rounded-lg" role="tablist">
               {MOBILE_MODES.map(({ key, label }) => (

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import DraggableModal from './DraggableModal';
+import { useStackedLayout } from '../../hooks/useIsMobile';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import { rotateAndFlipImage } from '../../utils/imageProcessing';
@@ -17,6 +18,8 @@ const PRESET_ANGLES = [0, 15, 30, 45, 90, 135, 180, 225, 270, 315];
 const normalizeAngle = (v: number): number => ((v % 360) + 360) % 360;
 
 const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ isOpen, onClose, layer }) => {
+  // On a portrait phone the preview goes on top and the controls scroll below it
+  const isStacked = useStackedLayout();
   const addLayer = useCompositorStore((s) => s.addLayer);
   const updateLayer = useCompositorStore((s) => s.updateLayer);
   const removeLayer = useCompositorStore((s) => s.removeLayer);
@@ -281,9 +284,9 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ isOpen, onClose, laye
       noPadding={true}
       modalId="modal-flip-rotate"
     >
-      <div className="flex text-gray-200 h-full w-full overflow-hidden">
-        {/* Left: Controls */}
-        <div className="w-80 border-r border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800">
+      <div className={`${isStacked ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
+        {/* Left: Controls (below the preview on a portrait phone) */}
+        <div className={`${isStacked ? 'border-t max-h-[55%]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
           <div className="overflow-y-auto flex-1 p-4 space-y-4">
 
             {/* Rotation */}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import DraggableModal from './DraggableModal';
+import { useStackedLayout } from '../../hooks/useIsMobile';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import { rasterizeShape } from '../../utils/shapeRasterizer';
@@ -14,6 +15,8 @@ const CANVAS_PREVIEW_LAYER_ID = '__shape_canvas_preview__';
 const SHAPE_TYPES = ['rectangle', 'circle', 'triangle', 'hexagon', 'octagon', 'star'] as const;
 
 const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer }) => {
+  // On a portrait phone the preview goes on top and the controls scroll below it
+  const isStacked = useStackedLayout();
   const addLayer = useCompositorStore((state) => state.addLayer);
   const updateLayer = useCompositorStore((state) => state.updateLayer);
   const removeLayer = useCompositorStore((state) => state.removeLayer);
@@ -262,9 +265,9 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
       noPadding={true}
       modalId="modal-shape"
     >
-      <div className="flex text-gray-200 h-full w-full overflow-hidden">
-        {/* Left: Controls */}
-        <div className="w-80 border-r border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800">
+      <div className={`${isStacked ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
+        {/* Left: Controls (below the preview on a portrait phone) */}
+        <div className={`${isStacked ? 'border-t max-h-[55%]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
           <div className="overflow-y-auto flex-1 p-4 space-y-4">
             
             {/* Shape Type Selection */}
