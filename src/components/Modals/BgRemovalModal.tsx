@@ -248,6 +248,8 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const [drawingPathId, setDrawingPathId] = useState<string | null>(null);
   const [selectedNodes, setSelectedNodes] = useState<ReadonlySet<string>>(() => new Set());
   const [activeSeg, setActiveSeg] = useState<{ pathId: string; index: number } | null>(null);
+  // Segment being bent (by the segment itself or one of its handles), drawn in a highlight color
+  const [draggingSeg, setDraggingSeg] = useState<{ pathId: string; index: number } | null>(null);
   const [penTool, setPenTool] = useState<'draw' | 'edit'>('draw');
   const [penMode, setPenMode] = useState<PenPathMode>('erase');
   const [penAntiAlias, setPenAntiAlias] = useState(false);
@@ -1086,6 +1088,12 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     const hit = hitTestPen(p, e.pointerType);
     const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     if (hit.kind === 'handle') {
+      const owner = pathsRef.current.find((path) => path.nodes.some((n) => n.id === hit.nodeId));
+      if (owner) {
+        const i = owner.nodes.findIndex((n) => n.id === hit.nodeId);
+        const index = hit.which === 'hout' ? i : (i - 1 + owner.nodes.length) % owner.nodes.length;
+        if (index < segmentCount(owner)) setDraggingSeg({ pathId: owner.id, index });
+      }
       gestureRef.current = { kind: 'pen-handle', nodeId: hit.nodeId, which: hit.which, startPaths: pathsRef.current, startMask: mask.slice(), moved: false };
       return;
     }
@@ -1108,6 +1116,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     }
     if (hit.kind === 'segment') {
       setActiveSeg({ pathId: hit.pathId, index: hit.index });
+      setDraggingSeg({ pathId: hit.pathId, index: hit.index });
       gestureRef.current = {
         kind: 'pen-segment', pathId: hit.pathId, index: hit.index, t: hit.t, lastImg: startImg,
         startPaths: pathsRef.current, startMask: mask.slice(), moved: false,
@@ -1180,6 +1189,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
         break;
       case 'pen-handle':
       case 'pen-segment':
+        setDraggingSeg(null);
         if (g.moved) commitPen(pathsRef.current, g.startPaths, g.startMask);
         break;
       case 'pen-close':
@@ -1221,6 +1231,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
 
   /** A second finger landed mid-drag: put the paths and mask back. */
   const penCancel = (g: PreviewGesture) => {
+    setDraggingSeg(null);
     if ((g.kind === 'pen-nodes' || g.kind === 'pen-handle' || g.kind === 'pen-segment') && g.moved) {
       cancelLivePenPreview();
       setPaths(g.startPaths);
@@ -1461,6 +1472,20 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
           />
         );
       })}
+      {showPenLines && draggingSeg && (() => {
+        const path = paths.find((p) => p.id === draggingSeg.pathId);
+        if (!path || draggingSeg.index >= segmentCount(path)) return null;
+        const [p0, c1, c2, p3] = segmentPoints(path, draggingSeg.index).map(screenOf);
+        return (
+          <path
+            data-dragging-segment
+            d={`M${p0.x} ${p0.y} C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${p3.x} ${p3.y}`}
+            fill="none"
+            stroke="#fbbf24"
+            strokeWidth={1}
+          />
+        );
+      })()}
       {showPenLines && drawingPath && penHover && penTool === 'draw' && (() => {
         const a = screenOf(drawingPath.nodes[drawingPath.nodes.length - 1]);
         const b = screenOf(penHover);

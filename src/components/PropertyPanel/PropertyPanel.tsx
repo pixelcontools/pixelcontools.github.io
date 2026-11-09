@@ -11,7 +11,11 @@ import useToolStore from '../../store/toolStore';
  * Displays properties for selected layers and canvas settings.
  * The Modify buttons open tools through the tool store; App renders the tool modals.
  */
-function PropertyPanel({ hideTitle = false }: { hideTitle?: boolean }) {
+function PropertyPanel({ hideTitle = false, hideTools = false }: {
+  hideTitle?: boolean;
+  /** Hide the Modify tool list (the phone has a Tools tab for it). */
+  hideTools?: boolean;
+}) {
   const project = useCompositorStore((state) => state.project);
   const selectedLayerIds = useCompositorStore((state) => state.selectedLayerIds);
   const openTool = useToolStore((state) => state.openTool);
@@ -65,7 +69,7 @@ function PropertyPanel({ hideTitle = false }: { hideTitle?: boolean }) {
             )}
 
             {/* Layer Modification Menu */}
-            {selectedLayerIds.length === 1 && selectedLayers.length > 0 && (
+            {!hideTools && selectedLayerIds.length === 1 && selectedLayers.length > 0 && (
               <div data-region="actions-menu">
                 <div className="text-xs font-semibold text-gray-300 mb-2">Modify</div>
                 <div className="flex flex-col gap-0.5" id="modify-actions">

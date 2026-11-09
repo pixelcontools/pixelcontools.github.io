@@ -102,7 +102,7 @@ function MobileSheets({ sheet, onClose }: { sheet: MobileSheet | null; onClose: 
     case 'edit':
       return (
         <BottomSheet id="mobile-sheet-edit" title="Edit" tall onClose={onClose}>
-          <PropertyPanel hideTitle />
+          <PropertyPanel hideTitle hideTools />
         </BottomSheet>
       );
     case 'add':
