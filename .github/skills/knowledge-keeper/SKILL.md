@@ -45,12 +45,13 @@ If the change affects a **specific domain area**, update the matching instructio
 | Canvas rendering, viewport, grid | `canvas-rendering.instructions.md` |
 | Zustand store, state, history | `store-patterns.instructions.md` |
 | Image processing, export, workers | `image-processing.instructions.md` |
+| Phone layout, touch/pointer input, sheets | `mobile-touch.instructions.md` |
 
 If a new domain emerges that doesn't fit existing files, create a new `.instructions.md` with appropriate `applyTo` globs and a keyword-rich `description`.
 
 ### Step 4: Create ADR (if architectural decision was made)
 
-If a decision was made about **how** or **why** something is built a certain way, create an ADR in `docs/decisions/`:
+If a decision was made about **how** or **why** something is built a certain way, create an ADR in `.github/decisions/` (not `docs/`: that is the Vite build output and is emptied on every build):
 
 File naming: `NNNN-short-title.md` (sequential number, e.g., `0001-use-zustand.md`)
 
@@ -71,7 +72,7 @@ What was decided and why?
 What are the trade-offs? What does this enable or prevent?
 ```
 
-Check existing ADRs in `docs/decisions/` first to determine the next sequence number. If the directory doesn't exist, create it.
+Check existing ADRs in `.github/decisions/` first to determine the next sequence number. If the directory doesn't exist, create it.
 
 ### Step 5: Update CHANGELOG
 

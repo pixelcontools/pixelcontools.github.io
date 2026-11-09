@@ -27,18 +27,20 @@ PixelConnect is a **pixel-perfect image compositor** for pixel artists. It runs 
 
 ```
 src/
-├── App.tsx                    # Root layout, wires components + hooks
-├── store/compositorStore.ts   # Single Zustand store (ALL state)
+├── App.tsx                    # Root layout (desktop columns or phone shell), wires components + hooks
+├── store/compositorStore.ts   # Zustand store: ALL project + editor state
+├── store/toolStore.ts         # Small UI-only store: which layer tool is open (ADR 0002)
 ├── types/compositor.types.ts  # All interfaces: Layer, CanvasConfig, AppState, etc.
 ├── components/
 │   ├── Canvas/                # Main rendering surface + grid overlay
 │   ├── LayerPanel/            # Layer list (visibility, lock, reorder)
 │   ├── PropertyPanel/         # Per-layer properties, color analysis
 │   ├── Toolbar/               # File ops, zoom, canvas settings
-│   ├── Modals/                # Text, shape, pixelator, bg removal, etc.
+│   ├── Modals/                # Text, shape, pixelator, bg removal, etc.; ToolModals renders the layer tools
+│   ├── MobileShell/           # Phone top bar, tab bar, bottom sheets
 │   └── Tutorial/              # Onboarding overlay
-├── hooks/                     # useAutoSave, useKeyboardShortcuts, etc.
-├── utils/                     # Rendering, image processing, serialization
+├── hooks/                     # useAutoSave, useKeyboardShortcuts, useIsMobile, usePointerGestures, etc.
+├── utils/                     # Rendering, image processing, serialization; zoom, alphaMask, penPath
 └── workers/                   # pixelator.worker.ts (Web Worker)
 ```
 
@@ -50,6 +52,7 @@ src/
 4. **Preview layers**: Text/shape editors create temporary layers with IDs `__text_canvas_preview__` and `__shape_canvas_preview__`. These MUST be filtered out before project save/export.
 5. **Store-first mutations**: All state changes go through `useCompositorStore` methods. Never mutate state directly.
 6. **Integer pixel positioning**: Use `Math.floor()` for layer x/y during rendering to prevent sub-pixel blurring.
+7. **Works by touch**: Interactive surfaces use Pointer Events with `touch-action`, and layout decisions use `useIsMobile()`, never orientation. See `mobile-touch.instructions.md`.
 
 ## Zustand Store Structure
 
@@ -70,6 +73,9 @@ A `Layer` has universal fields (`id`, `name`, `imageData`, `x`, `y`, `zIndex`, `
 - **Auto-save**: `useAutoSave` hook saves to IndexedDB every 2 seconds via `projectStorage.ts`.
 - **Keyboard shortcuts**: Arrow keys nudge (1px or 10px with Shift), Ctrl+Z/Y undo/redo, Delete removes, Ctrl+S saves, Ctrl+A selects all.
 - **Export**: Composites visible layers onto an offscreen canvas, applies border if enabled, converts to PNG blob with scale multiplier (1x–8x).
+- **Zoom**: `viewport.zoom` is a percentage and may be fractional (pinch, fits below 25%). Use the helpers in `utils/zoom.ts` for steps, fits and display.
+- **Layer tools**: open with `useToolStore().openTool(tool, layerId)`; `ToolModals` (in `App`) renders them.
+- **Phone layout**: `useIsMobile()` switches `App` to the phone shell (top bar, tab bar, bottom sheets) and makes `DraggableModal` full-screen.
 
 ## Existing Documentation
 
@@ -77,7 +83,7 @@ A `Layer` has universal fields (`id`, `name`, `imageData`, `x`, `y`, `zIndex`, `
 - `ai-logs/guides/` — Deep-dives on specific fixes (alpha channel, pixel degradation)
 - `ai-logs/plans/` — Implementation plans for features
 - `CHANGELOG.md` — Version history
-- `docs/decisions/` — Architectural Decision Records (ADRs)
+- `.github/decisions/` — Architectural Decision Records (ADRs). Not `docs/`: that is the build output and is emptied on every build.
 
 ## Agent Workflow
 
@@ -87,7 +93,7 @@ A `Layer` has universal fields (`id`, `name`, `imageData`, `x`, `y`, `zIndex`, `
 
 ### After completing feature work
 1. Invoke the **knowledge-keeper** skill — it will update instructions, CHANGELOG, and create ADRs as needed
-2. For non-trivial bugs or architectural decisions, the skill will prompt you through ADR creation in `docs/decisions/`
+2. For non-trivial bugs or architectural decisions, the skill will prompt you through ADR creation in `.github/decisions/`
 
 ## File Conventions
 

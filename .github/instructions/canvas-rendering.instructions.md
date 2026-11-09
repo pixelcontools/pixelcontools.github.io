@@ -43,6 +43,26 @@ Applied in `renderCanvasContent()`:
 
 **Viewport changes (pan/zoom) must NEVER trigger `pushHistory()` or set `isDirty`.**
 
+The layer redraw effect in `CanvasRenderer` depends on `project.layers` and `project.canvas`, not the
+viewport: panning and zooming only change the CSS transform. Keep it that way.
+
+## Zoom
+
+`viewport.zoom` is a percentage from 1 to 3200 and may be fractional. Use `utils/zoom.ts`:
+`zoomInStep`/`zoomOutStep` (presets, then ×1.25 steps below 25%), `computeFitZoom`/
+`fitZoomForCanvasArea` (one preset below the nearest, or 90% of an exact fit when even 25% is too big),
+`clampZoom`, `roundZoom`, and `formatZoom` for labels.
+
+## Touch
+
+`CanvasRenderer` handles touch with `usePointerGestures` (only `pointerType === 'touch'`):
+one finger on a selected, unlocked layer moves it; elsewhere it pans; a tap selects; two fingers
+pinch-zoom around their midpoint and pan; a double-tap fits. `touch-action: none` is set on
+`#canvas-renderer` and on its inner scroller. Mouse handlers ignore compatibility mouse events for
+800 ms after a touch. A second finger during a layer move calls `cancelDraggingLayer()`.
+On phones the status box and the selection icons are hidden and a zoom chip (tap to fit) is shown.
+See `mobile-touch.instructions.md`.
+
 ## Layer Rendering Order
 
 Layers are sorted by `zIndex` ascending (lowest = back, highest = front). Each layer is drawn at `Math.floor(layer.x), Math.floor(layer.y)` — integer positioning prevents sub-pixel blurring.
@@ -56,7 +76,7 @@ Layers are sorted by `zIndex` ascending (lowest = back, highest = front). Each l
 
 ## Component Responsibilities
 
-- **Canvas.tsx**: Container, manages refs, mouse events for pan/zoom/drag
-- **CanvasRenderer.tsx**: Actual rendering loop, image loading, layer compositing
+- **Canvas.tsx**: Container: upload zone, file input, paste handling
+- **CanvasRenderer.tsx**: Rendering loop, image loading, layer compositing, mouse and touch input for pan/zoom/drag
 - **GridOverlay.tsx**: Grid line rendering on a separate overlay canvas
 - **DragInfoTooltip.tsx**: Shows x/y offset during layer drag
