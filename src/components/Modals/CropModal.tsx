@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import DraggableModal from './DraggableModal';
+import ToolSidebarLayout, { SidebarSection, SidebarActions, PREVIEW_HEADER_BUTTON } from './ToolSidebarLayout';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
@@ -316,16 +317,57 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
 
   // render
   return (
-    <DraggableModal isOpen={isOpen} title="Crop" onClose={onClose} modalId="modal-crop">
-      <div className="flex flex-col h-full p-4 gap-4 text-gray-200">
-        <div className="flex items-center justify-between">
-          <label className="text-sm font-medium">Preview</label>
+    <DraggableModal isOpen={isOpen} title="Crop" onClose={onClose} noPadding={true} modalId="modal-crop">
+      <ToolSidebarLayout
+        controls={
+          <>
+            <SidebarSection label="Size" divided={false}>
+              <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-xs">
+                <dt className="text-gray-500">Original</dt>
+                <dd className="text-gray-200 text-right tabular-nums">
+                  {imageDimensions ? `${imageDimensions.width} × ${imageDimensions.height}` : '—'}
+                </dd>
+                <dt className="text-gray-500">Crop</dt>
+                <dd id="crop-size-readout" className="text-gray-200 text-right tabular-nums">
+                  {cropRect ? `${Math.round(cropRect.width)} × ${Math.round(cropRect.height)}` : '—'}
+                </dd>
+              </dl>
+            </SidebarSection>
+
+            <SidebarSection label="Auto-crop">
+              <button
+                id="btn-crop-auto"
+                onClick={findTransparentBounds}
+                className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-medium rounded transition-colors"
+                title="Auto-crop to remove transparent edges"
+                aria-label="Auto-crop transparent edges"
+              >
+                Trim transparent edges
+              </button>
+            </SidebarSection>
+
+            <p className="text-[11px] text-gray-500">
+              Drag the box or its handles to set the crop.{' '}
+              {isMobile ? 'Drag outside the box to pan; −/+ to zoom.' : 'Scroll to zoom, middle-drag to pan.'}
+            </p>
+          </>
+        }
+        actions={
+          <SidebarActions
+            onApply={applyCrop}
+            onCancel={onClose}
+            applyDisabled={!cropRect}
+            applyId="btn-crop-apply"
+            cancelId="btn-crop-cancel"
+          />
+        }
+        previewHeader={
           <div className="flex items-center gap-2">
             <button
               id="btn-crop-zoom-out"
               onClick={handleZoomOut}
               disabled={zoom <= MIN_ZOOM}
-              className="p-1 text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+              className={PREVIEW_HEADER_BUTTON}
               title="Zoom out"
               aria-label="Zoom out"
             >
@@ -336,7 +378,7 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
               id="btn-crop-zoom-in"
               onClick={handleZoomIn}
               disabled={zoom >= MAX_ZOOM}
-              className="p-1 text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+              className={PREVIEW_HEADER_BUTTON}
               title="Zoom in"
               aria-label="Zoom in"
             >
@@ -345,7 +387,7 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
             <button
               id="btn-crop-zoom-fit"
               onClick={handleFitToScreen}
-              className="text-xs px-2 py-1 text-gray-400 hover:text-white bg-gray-700 hover:bg-gray-600 rounded transition-colors"
+              className={PREVIEW_HEADER_BUTTON}
               title="Fit to screen"
               aria-label="Fit preview to screen"
             >
@@ -354,36 +396,17 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
             <button
               id="btn-crop-zoom-reset"
               onClick={handleResetZoom}
-              className="text-xs px-2 py-1 text-gray-400 hover:text-white bg-gray-700 hover:bg-gray-600 rounded transition-colors"
+              className={PREVIEW_HEADER_BUTTON}
               title="Reset zoom"
               aria-label="Reset zoom"
             >
               Reset
             </button>
-            <button
-              id="btn-crop-auto"
-              onClick={findTransparentBounds}
-              className="text-xs px-2 py-1 text-cyan-200 bg-cyan-900 hover:bg-cyan-800 rounded transition-colors"
-              title="Auto-crop to remove transparent edges"
-              aria-label="Auto-crop transparent edges"
-            >
-              Auto
-            </button>
           </div>
-        </div>
-
-        <div className="flex gap-4 text-xs text-gray-400">
-          <div>
-            <span className="text-gray-500">Original:</span> {imageDimensions ? `${imageDimensions.width}×${imageDimensions.height}` : '—'}
-          </div>
-          <div>
-            <span className="text-gray-500">Crop:</span> {cropRect ? `${Math.round(cropRect.width)}×${Math.round(cropRect.height)}` : '—'}
-          </div>
-          <div className="text-gray-500">{isMobile ? 'Drag to pan • −/+ to zoom' : 'Scroll to zoom • Middle-drag to pan'}</div>
-        </div>
-
+        }
+      >
         <div
-          className="flex-1 relative w-full bg-gray-900 rounded border border-gray-700 overflow-auto"
+          className="flex-1 min-h-0 relative w-full bg-gray-900 overflow-auto"
           ref={previewBoxRef}
           // One finger scrolls the preview; a pinch must not zoom the page
           style={{ touchAction: 'pan-x pan-y' }}
@@ -477,27 +500,7 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
             </div>
           )}
         </div>
-
-        <div className="flex items-center justify-end gap-2 pt-4 border-t border-gray-700">
-          <button
-            id="btn-crop-cancel"
-            onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-gray-300 bg-gray-700 rounded hover:bg-gray-600 transition-colors"
-            aria-label="Cancel crop"
-          >
-            Cancel
-          </button>
-          <button
-            id="btn-crop-apply"
-            onClick={applyCrop}
-            disabled={!cropRect}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            aria-label="Apply crop"
-          >
-            Apply
-          </button>
-        </div>
-      </div>
+      </ToolSidebarLayout>
     </DraggableModal>
   );
 };

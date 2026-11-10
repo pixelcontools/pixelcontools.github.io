@@ -12,6 +12,9 @@
 - **Flip / Rotate** layer modifier (Modify menu). Rotate a layer to an exact angle via slider or number input, pick from preset angles (0–315° in 15/45/90° steps), flip horizontally and/or vertically, and drag directly on the preview to spin the image (hold Shift to snap to 15°). Includes a Reset button and a "Preview on Canvas" toggle (on by default) that shows the result in place, keeping the layer centred on its original centre point.
 - Configurable export border width (1–100px) with slider and number input in Canvas Settings. Previously hardcoded to 1px.
 
+### Changed
+- **Crop, Transparency Mask and Background Removal** now use the same layout as Pixelator, Text and Shape: controls in a left sidebar with Apply and Cancel pinned under them, and the preview (with its zoom buttons) on the right. On a portrait phone the controls sit below the preview.
+
 ### Fixed
 - The Background Removal lasso outline stays 1 px wide at any zoom.
 - Pixelator preview controls wrap on narrow screens so the buttons stay reachable.

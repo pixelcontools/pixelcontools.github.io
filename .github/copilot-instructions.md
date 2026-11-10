@@ -75,6 +75,7 @@ A `Layer` has universal fields (`id`, `name`, `imageData`, `x`, `y`, `zIndex`, `
 - **Export**: Composites visible layers onto an offscreen canvas, applies border if enabled, converts to PNG blob with scale multiplier (1x–8x).
 - **Zoom**: `viewport.zoom` is a percentage and may be fractional (pinch, fits below 25%). Use the helpers in `utils/zoom.ts` for steps, fits and display.
 - **Layer tools**: open with `useToolStore().openTool(tool, layerId)`; `ToolModals` (in `App`) renders them.
+- **Tool modal layout**: controls in a left sidebar, preview on the right, Apply/Cancel pinned under the controls. New tool modals use `Modals/ToolSidebarLayout` (`SidebarSection`, `SidebarActions`) inside a `noPadding` `DraggableModal`; on a portrait phone it puts the controls below the preview.
 - **Phone layout**: `useIsMobile()` switches `App` to the phone shell (top bar, tab bar, bottom sheets) and makes `DraggableModal` full-screen.
 
 ## Existing Documentation

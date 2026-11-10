@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import DraggableModal from './DraggableModal';
+import ToolSidebarLayout, { SidebarSection, SidebarActions, PREVIEW_HEADER_BUTTON } from './ToolSidebarLayout';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -1575,8 +1576,8 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
       : `Drag nodes or ${phone ? 'drag a box' : 'Shift-click / drag a box'} to select several. Drag a segment to bend it; ${phone ? 'double-tap' : 'double-click'} to straighten.`;
     return (
       <div className="space-y-3">
-        <div className={`grid gap-x-4 gap-y-3 ${phone ? 'grid-cols-2' : 'grid-cols-4'}`}>
-          {section('Tool', 'Pen tool', (['draw', 'edit'] as const).map((tool) => (
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+          {section('Pen', 'Pen tool', (['draw', 'edit'] as const).map((tool) => (
             <button
               key={tool}
               data-pen-tool={tool}
@@ -1662,7 +1663,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
                 Delete {selectedNodes.size > 1 ? `${selectedNodes.size} nodes` : 'node'}
               </button>
             </div>
-            <div className={`grid gap-1 ${phone ? 'grid-cols-1 max-h-[5.25rem] overflow-y-auto' : 'grid-cols-2 max-h-[4.25rem] overflow-y-auto'}`} data-region="pen-paths">
+            <div className={`grid grid-cols-1 gap-1 overflow-y-auto ${phone ? 'max-h-[5.25rem]' : 'max-h-[11rem]'}`} data-region="pen-paths">
               {paths.map((path, i) => {
                 const isSelected = path.nodes.some((n) => selectedNodes.has(n.id));
                 return (
@@ -1808,13 +1809,13 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   );
 
   const eraseRestoreToggle = (value: 'erase' | 'restore', onChange: (v: 'erase' | 'restore') => void, size: 'sm' | 'lg') => (
-    <div className="flex rounded overflow-hidden border border-gray-600 flex-shrink-0">
+    <div className={size === 'lg' ? 'flex rounded overflow-hidden border border-gray-600 flex-shrink-0' : 'grid grid-cols-2 gap-1'}>
       {(['erase', 'restore'] as const).map((v) => (
         <button
           key={v}
           onClick={() => onChange(v)}
           aria-pressed={value === v}
-          className={`${size === 'lg' ? 'px-3 h-9 text-sm' : 'px-3 py-1.5 text-xs'} font-medium transition-colors ${
+          className={`${size === 'lg' ? 'px-3 h-9 text-sm' : 'py-1.5 text-xs rounded'} font-medium transition-colors ${
             value === v
               ? (v === 'erase' ? 'bg-red-600 text-white' : 'bg-green-600 text-white')
               : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
@@ -1966,204 +1967,181 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   }
 
   // ─── Desktop layout ───────────────────────────────────────────────────
-  return (
-    <DraggableModal isOpen={isOpen} title="Background Removal" onClose={onClose} modalId="modal-bg-removal">
-      <div className="flex flex-col h-full text-gray-200">
-        {/* Mode tabs */}
-        <div className="flex border-b border-gray-700 bg-gray-800/50">
-          {DESKTOP_MODES.map(({ key, label }) => (
-            <button
-              key={key}
-              data-mode={key}
-              onClick={() => changeMode(key)}
-              className={`flex-1 px-3 py-2.5 text-xs font-medium transition-colors border-b-2 ${
-                mode === key
-                  ? 'border-blue-500 text-blue-400 bg-gray-700/50'
-                  : 'border-transparent text-gray-400 hover:text-gray-200 hover:bg-gray-700/30'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+  // Controls in a left sidebar, like the Pixelator, Text and Shape modals.
+  const slider = 'w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500 disabled:opacity-40 disabled:cursor-not-allowed';
+  const grayButton = 'px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-medium rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
+  const checkRow = 'flex items-center gap-2 text-xs text-gray-300 cursor-pointer hover:text-white select-none';
+  const note = 'text-[11px] text-gray-500';
+  const value = 'text-xs text-gray-500 tabular-nums';
 
-        {errorBanner}
-        {previewArea}
-
-        {/* Bottom controls */}
-        <div className="border-t border-gray-700 px-4 py-3 space-y-3">
-          {/* Zoom bar */}
-          <div className="flex items-center gap-2 text-xs">
-            <button onClick={() => zoomAround(1 / 1.25)} className="px-1.5 py-0.5 text-gray-400 hover:text-white bg-gray-700 rounded">−</button>
-            <span className="text-gray-400 min-w-[40px] text-center">{Math.round(zoom * 100)}%</span>
-            <button onClick={() => zoomAround(1.25)} className="px-1.5 py-0.5 text-gray-400 hover:text-white bg-gray-700 rounded">+</button>
-            <button
-              onClick={fitPreviewToScreen}
-              className="text-gray-400 hover:text-white bg-gray-700 rounded px-2 py-0.5"
-              title="Fit to screen"
-            >
-              Fit
-            </button>
-            <button
-              onClick={resetPreviewZoom}
-              className="text-gray-400 hover:text-white bg-gray-700 rounded px-2 py-0.5"
-              title="Reset zoom"
-            >
-              Reset
-            </button>
-            <span className="text-gray-500 ml-1">Middle-click to pan, scroll to zoom</span>
-          </div>
-
-          {/* Mode-specific controls */}
-          {mode === 'ai' && (
-            <div className="space-y-2">
-              <p className="text-xs text-gray-400">
-                Uses a neural network to automatically detect and remove the background. The model (~40 MB) downloads on first use and is cached by the browser.
+  const desktopSettings = (() => {
+    switch (mode) {
+      case 'ai':
+        return (
+          <>
+            <SidebarSection label="AI Auto">
+              <p className={note}>
+                A neural network finds and removes the background. The model (~40 MB) downloads on first use and is cached by the browser.
               </p>
-              <div className="flex items-center gap-3">
-                <label className="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer whitespace-nowrap" title="Keep each pixel's exact color and make it either fully kept or fully removed. Best for pixel art.">
-                  <input
-                    id="input-bg-crisp-edges"
-                    type="checkbox"
-                    checked={crispEdges}
-                    onChange={e => setCrispEdges(e.target.checked)}
-                    className="w-3.5 h-3.5 rounded bg-gray-700 border-gray-600 accent-blue-500"
-                  />
-                  Crisp edges
-                </label>
-                <label htmlFor="input-bg-edge-threshold" className={`text-xs whitespace-nowrap ${crispEdges ? 'text-gray-400' : 'text-gray-600'}`}>
-                  Threshold: {Math.round((edgeThreshold / 255) * 100)}%
-                </label>
-                <input
-                  id="input-bg-edge-threshold"
-                  type="range" min="1" max="254" value={edgeThreshold}
-                  disabled={!crispEdges}
-                  onChange={e => setEdgeThreshold(Number(e.target.value))}
-                  className="flex-1 h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500 disabled:opacity-40 disabled:cursor-not-allowed"
-                  title="How sure the model must be before a pixel is kept. Lower keeps more of the soft edge."
-                />
-              </div>
               <button
                 onClick={handleAiRemove}
                 disabled={isProcessing || !imgDim}
-                className="w-full px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="w-full px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isProcessing ? 'Processing...' : 'Remove Background (AI)'}
               </button>
-            </div>
-          )}
-
-          {mode === 'click' && (
-            <div className="space-y-2">
-              <p className="text-xs text-gray-400">
-                Click on any region to flood-fill remove it. Adjust tolerance to control how aggressively similar colors are erased.
-              </p>
-              <div className="flex items-center gap-3">
-                <label className="text-xs text-gray-400 whitespace-nowrap">Tolerance: {tolerance}</label>
+            </SidebarSection>
+            <SidebarSection
+              label="Edges"
+              aside={<span className={value}>{crispEdges ? `${Math.round((edgeThreshold / 255) * 100)}%` : 'soft'}</span>}
+            >
+              <label className={checkRow} title="Keep each pixel's exact color and make it either fully kept or fully removed. Best for pixel art.">
                 <input
-                  type="range" min="1" max="255" value={tolerance}
-                  onChange={e => setTolerance(Number(e.target.value))}
-                  className="flex-1 h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                  id="input-bg-crisp-edges"
+                  type="checkbox"
+                  checked={crispEdges}
+                  onChange={e => setCrispEdges(e.target.checked)}
+                  className="rounded cursor-pointer"
                 />
+                Crisp edges
+              </label>
+              <input
+                id="input-bg-edge-threshold"
+                type="range" min="1" max="254" value={edgeThreshold}
+                disabled={!crispEdges}
+                onChange={e => setEdgeThreshold(Number(e.target.value))}
+                className={slider}
+                aria-label="Crisp edge threshold"
+                title="How sure the model must be before a pixel is kept. Lower keeps more of the soft edge."
+              />
+              <p className={note}>Threshold: how sure the model must be before a pixel is kept.</p>
+            </SidebarSection>
+          </>
+        );
+      case 'click':
+        return (
+          <>
+            <SidebarSection label="Tolerance" aside={<span className={value}>{tolerance}</span>}>
+              <input
+                type="range" min="1" max="255" value={tolerance}
+                onChange={e => setTolerance(Number(e.target.value))}
+                className={slider}
+                aria-label="Tolerance"
+              />
+              <p className={note}>Click a region to remove it. Higher tolerance removes more similar colors.</p>
+            </SidebarSection>
+            <SidebarSection label="Auto-remove">
+              <button
+                onClick={handleLegacyRemove}
+                disabled={isProcessing || !imgDim}
+                className={`w-full ${grayButton}`}
+              >
+                Remove from corners
+              </button>
+              <label className={checkRow}>
+                <input
+                  type="checkbox" checked={makeHeatmap}
+                  onChange={e => setMakeHeatmap(e.target.checked)}
+                  className="rounded cursor-pointer"
+                />
+                Heatmap
+              </label>
+            </SidebarSection>
+          </>
+        );
+      case 'lasso':
+        return (
+          <SidebarSection label="Lasso">
+            {eraseRestoreToggle(lassoMode, setLassoMode, 'sm')}
+            <p className={note}>Draw around an area, then release to erase or restore it.</p>
+          </SidebarSection>
+        );
+      case 'brush':
+        return (
+          <>
+            <SidebarSection label="Brush">
+              {eraseRestoreToggle(brushMode, setBrushMode, 'sm')}
+            </SidebarSection>
+            <SidebarSection label="Size" aside={<span className={value}>{brushSize}px</span>}>
+              <input
+                type="range" min="1" max="100" value={brushSize}
+                onChange={e => setBrushSize(Number(e.target.value))}
+                className={slider}
+                aria-label="Brush size"
+              />
+              <p className={note}>Paint to refine edges after AI or Click removal.</p>
+            </SidebarSection>
+          </>
+        );
+      case 'pen':
+        return <div className="border-t border-gray-700 pt-3">{penControls('sm')}</div>;
+    }
+  })();
+
+  return (
+    <DraggableModal isOpen={isOpen} title="Background Removal" onClose={onClose} noPadding={true} modalId="modal-bg-removal">
+      <ToolSidebarLayout
+        controls={
+          <>
+            <SidebarSection label="Tool" divided={false}>
+              <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="Removal tool">
+                {DESKTOP_MODES.map(({ key, label }) => (
+                  <button
+                    key={key}
+                    data-mode={key}
+                    role="tab"
+                    aria-selected={mode === key}
+                    onClick={() => changeMode(key)}
+                    className={`px-1 py-2 text-[11px] font-medium rounded transition-colors ${
+                      mode === key ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={handleLegacyRemove}
-                  disabled={isProcessing || !imgDim}
-                  className="px-3 py-1.5 text-xs font-medium text-gray-300 bg-gray-700 rounded hover:bg-gray-600 disabled:opacity-50 transition-colors"
-                >
-                  Auto-Remove from Corners
+            </SidebarSection>
+
+            {desktopSettings}
+
+            <SidebarSection label="History">
+              <div className="grid grid-cols-3 gap-1">
+                <button onClick={handleUndo} disabled={isProcessing || !canUndo} className={grayButton} title="Undo (Ctrl+Z)">
+                  Undo
                 </button>
-                <label className="flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer">
-                  <input
-                    type="checkbox" checked={makeHeatmap}
-                    onChange={e => setMakeHeatmap(e.target.checked)}
-                    className="w-3.5 h-3.5 rounded bg-gray-700 border-gray-600 accent-blue-500"
-                  />
-                  Heatmap
-                </label>
+                <button onClick={handleRedo} disabled={isProcessing || !canRedo} className={grayButton} title="Redo (Ctrl+Y / Ctrl+Shift+Z)">
+                  Redo
+                </button>
+                <button onClick={handleReset} disabled={isProcessing || !hasChanges} className={grayButton} title="Discard every change">
+                  Reset
+                </button>
               </div>
-            </div>
-          )}
-
-          {mode === 'lasso' && (
-            <div className="space-y-2">
-              <p className="text-xs text-gray-400">
-                Draw a freehand selection around an area to erase or restore it. The region fills when you release the mouse.
-              </p>
-              <div className="flex items-center gap-3">
-                {eraseRestoreToggle(lassoMode, setLassoMode, 'sm')}
-                <span className="text-xs text-gray-500">Draw around an area, then release to apply</span>
-              </div>
-            </div>
-          )}
-
-          {mode === 'pen' && (
-            penControls('sm')
-          )}
-
-          {mode === 'brush' && (
-            <div className="space-y-2">
-              <p className="text-xs text-gray-400">
-                Paint over areas to erase or restore them. Use after AI or Click removal to refine edges.
-              </p>
-              <div className="flex items-center gap-3">
-                {eraseRestoreToggle(brushMode, setBrushMode, 'sm')}
-                <label className="text-xs text-gray-400 whitespace-nowrap">Size: {brushSize}px</label>
-                <input
-                  type="range" min="1" max="100" value={brushSize}
-                  onChange={e => setBrushSize(Number(e.target.value))}
-                  className="flex-1 h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Action buttons */}
-          <div className="flex items-center justify-between pt-1">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleReset}
-                disabled={isProcessing || !hasChanges}
-                className="px-3 py-1.5 text-xs font-medium text-gray-300 bg-gray-700 rounded hover:bg-gray-600 disabled:opacity-30 transition-colors"
-              >
-                Reset
-              </button>
-              <button
-                onClick={handleUndo}
-                disabled={isProcessing || !canUndo}
-                className="px-2.5 py-1.5 text-xs font-medium text-gray-300 bg-gray-700 rounded hover:bg-gray-600 disabled:opacity-30 transition-colors"
-                title="Undo (Ctrl+Z)"
-              >
-                Undo
-              </button>
-              <button
-                onClick={handleRedo}
-                disabled={isProcessing || !canRedo}
-                className="px-2.5 py-1.5 text-xs font-medium text-gray-300 bg-gray-700 rounded hover:bg-gray-600 disabled:opacity-30 transition-colors"
-                title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
-              >
-                Redo
-              </button>
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={onClose}
-                className="px-4 py-2 text-sm font-medium text-gray-300 bg-gray-700 rounded hover:bg-gray-600 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleApply}
-                disabled={isProcessing || !hasChanges}
-                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Apply
-              </button>
-            </div>
+            </SidebarSection>
+          </>
+        }
+        actions={
+          <SidebarActions
+            onApply={handleApply}
+            onCancel={onClose}
+            applyDisabled={isProcessing || !hasChanges}
+            applyId="btn-bg-apply"
+            cancelId="btn-bg-cancel"
+          />
+        }
+        previewHeader={
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-gray-500 hidden lg:inline">Scroll to zoom • Middle-drag to pan</span>
+            <button onClick={() => zoomAround(1 / 1.25)} className={PREVIEW_HEADER_BUTTON} title="Zoom out" aria-label="Zoom out">−</button>
+            <span className="text-xs text-gray-400 min-w-[45px] text-center">{Math.round(zoom * 100)}%</span>
+            <button onClick={() => zoomAround(1.25)} className={PREVIEW_HEADER_BUTTON} title="Zoom in" aria-label="Zoom in">+</button>
+            <button onClick={fitPreviewToScreen} className={PREVIEW_HEADER_BUTTON} title="Fit to screen">Fit</button>
+            <button onClick={resetPreviewZoom} className={PREVIEW_HEADER_BUTTON} title="Reset zoom">Reset</button>
           </div>
-        </div>
-      </div>
+        }
+        banner={errorBanner}
+      >
+        {previewArea}
+      </ToolSidebarLayout>
     </DraggableModal>
   );
 };
