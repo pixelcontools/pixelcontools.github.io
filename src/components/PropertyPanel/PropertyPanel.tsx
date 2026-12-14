@@ -8,6 +8,7 @@ import TransparencyMaskModal from '../Modals/TransparencyMaskModal';
 import BgRemovalModal from '../Modals/BgRemovalModal';
 import PixelatorModal from '../Modals/PixelatorModal';
 import CropModal from '../Modals/CropModal';
+import PixelEditorModal from '../Modals/PixelEditorModal';
 import { useState } from 'react';
 
 /**
@@ -26,6 +27,8 @@ function PropertyPanel() {
   const [pixelatorLayerId, setPixelatorLayerId] = useState<string | null>(null);
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
   const [isBgRemovalModalOpen, setIsBgRemovalModalOpen] = useState(false);
+  const [isPixelEditorOpen, setIsPixelEditorOpen] = useState(false);
+  const [pixelEditorLayerId, setPixelEditorLayerId] = useState<string | null>(null);
 
   return (
     <div className="h-full flex flex-col bg-canvas-bg overflow-hidden" data-region="property-panel">
@@ -116,6 +119,18 @@ function PropertyPanel() {
                     <span>Pixelator / Resize</span>
                   </button>
                   <button
+                    id="btn-open-pixel-editor"
+                    onClick={() => { setPixelEditorLayerId(selectedLayers[0].id); setIsPixelEditorOpen(true); }}
+                    className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
+                    aria-label="Open pixel editor"
+                  >
+                    <svg className="w-4 h-4 flex-shrink-0 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1z" />
+                      <path d="M14 6l4 4" />
+                    </svg>
+                    <span>Edit pixels</span>
+                  </button>
+                  <button
                     id="btn-open-bg-removal-modal"
                     onClick={() => setIsBgRemovalModalOpen(true)}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
@@ -177,6 +192,20 @@ function PropertyPanel() {
           />
         ) : null;
       })()}
+
+      {/* PixelEditorModal — outside the selection guard so its draft survives
+          selection changes while it is open */}
+      {(() => {
+        const pixelEditorLayer = pixelEditorLayerId ? project.layers.find(l => l.id === pixelEditorLayerId) : null;
+        return pixelEditorLayer ? (
+          <PixelEditorModal
+            isOpen={isPixelEditorOpen}
+            onClose={() => { setIsPixelEditorOpen(false); setPixelEditorLayerId(null); }}
+            layer={pixelEditorLayer}
+          />
+        ) : null;
+      })()}
+
     </div>
   );
 }
