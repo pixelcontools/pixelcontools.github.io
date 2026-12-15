@@ -258,16 +258,20 @@ const STYLE = `
   background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.5); overflow: auto;
 }
 .pe-root .pe-sub .pe-row { padding: 0; flex-wrap: wrap; }
-.pe-root .cp-dialog { width: min(700px, 95vw); flex-shrink: 0; max-height: 96%; overflow: auto; }
-.pe-root .cp-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.pe-root .pe-sub-back:has(.cp-dialog) { display: contents; }
+.pe-root .cp-dialog {
+  position: absolute; inset: 6px auto auto 6px; margin: 0; z-index: 10;
+  width: min(390px, 96%); max-height: calc(100% - 12px); overflow: auto;
+}
+.pe-root .cp-layout { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .pe-root .cp-layout > div { min-width: 0; }
 .pe-root .cp-head, .pe-root .cp-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pe-root .cp-head { margin-bottom: 12px; }
-.pe-root .cp-actions { justify-content: flex-end; margin-top: 12px; }
+.pe-root .cp-actions { justify-content: flex-end; margin-top: 6px; position: sticky; bottom: 0; padding: 6px 0; background: var(--panel); z-index: 2; }
 .pe-root .cp-sample { width: 88px; height: 32px; display: flex; border: 1px solid var(--edge); overflow: hidden; border-radius: 6px; }
 .pe-root .cp-sample i { flex: 1; }
 .pe-root .cp-field {
-    height: clamp(120px, 27dvh, 218px); position: relative; cursor: crosshair; touch-action: none;
+    height: clamp(105px, 15dvh, 150px); position: relative; cursor: crosshair; touch-action: none;
     border-radius: 6px; background-image: linear-gradient(transparent, black), linear-gradient(to right, white, transparent);
 }
 .pe-root .cp-dot {
@@ -291,13 +295,8 @@ const STYLE = `
 .pe-root .cp-presets { display: grid; grid-template-columns: repeat(16,minmax(0,1fr)); margin-top: 8px; }
 .pe-root .cp-presets button { border: 0; border-radius: 0; min-width: 0; padding: 0; width: 100%; height: auto; aspect-ratio: 1; }
 .pe-root .cp-presets button:is(:hover,:focus-visible,[aria-pressed=true]) { outline: 2px solid white; outline-offset: -3px; box-shadow: inset 0 0 0 1px black, inset 0 0 0 4px black; z-index: 1; }
-@media (max-width: 640px) {
-    .pe-root .cp-layout { grid-template-columns: 1fr; gap: 12px; }
-    .pe-root .cp-dialog { width: min(94vw, 390px); }
-    .pe-root .cp-field { height: 145px; }
-    .pe-root .cp-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
-    .pe-root .cp-actions { position: sticky; bottom: 0; padding: 6px 0; background: var(--panel); z-index: 2; }
-}
+.pe-root .cp-dialog { padding: 12px; }
+.pe-root .pe-status { order: 1; }
 .pe-root .pe-brush-grid { display: grid; gap: 1px; width: min(260px, 100%); aspect-ratio: 1; margin: 0 auto; background: var(--edge); border: 1px solid var(--edge); touch-action: none; }
 .pe-root .pe-brush-grid button { width: auto; height: auto; min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--deep); }
 .pe-root .pe-brush-grid button[aria-pressed=true] { background: var(--accent); }
@@ -322,18 +321,19 @@ const STYLE = `
 @media (min-width: 961px) and (min-height: 541px) {
   .pe-root {
     display: grid; grid-template-columns: clamp(360px, 26vw, 440px) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
   }
   .pe-root .pe-tools { grid-column: 1 / -1; }
   .pe-root > .pe-view { grid-area: 2 / 2; }
   .pe-root .pe-sidebar {
-    grid-area: 2 / 1; display: flex; flex-direction: column; min-height: 0;
+    grid-area: 2 / 1 / -1; display: flex; flex-direction: column; min-height: 0;
     border-right: 1px solid var(--edge); overflow-y: auto;
   }
-  .pe-root .pe-status { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; border-top: 0; }
-  .pe-root .pe-coords { grid-column: 3 / -1; text-align: right; }
-  .pe-root .pe-dimensions { grid-column: 1 / 3; }
-  .pe-root .pe-toggle, .pe-root .pe-cancel { margin-left: 0; }
+  .pe-root .pe-status { grid-area: 3 / 2; justify-content: flex-end; border-top: 1px solid var(--edge); }
+  .pe-root .pe-coords { min-width: 100px; text-align: right; }
+  .pe-root .pe-status .pe-toggle { margin-left: 8px; }
+  .pe-root .pe-footer .pe-cancel { margin-left: 0; }
+  .pe-root .cp-dialog { grid-area: 2 / 1 / -1 / 2; inset: 0; width: 100%; max-height: 100%; }
   .pe-root .pe-sort { flex: 1; min-width: 0; }
   .pe-root .pe-search { order: 1; flex-basis: 100%; }
   .pe-root .pe-swatches { flex: 1 0 80px; max-height: none; }
@@ -393,7 +393,6 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
         <canvas class="pe-highlight" aria-hidden="true"></canvas>
       </div>
     </div>
-    <div class="pe-sidebar">
     <div class="pe-row pe-status">
       <span class="pe-dimensions"></span><span class="pe-coords"></span>
       <button class="pe-toggle" title="Show pixel grid at 8× or higher" aria-pressed="true">Grid</button>
@@ -402,6 +401,7 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
       <button class="pe-in" aria-label="Zoom in">+</button>
       <button class="pe-fit">Fit</button>
     </div>
+    <div class="pe-sidebar">
     <div class="pe-row pe-colors">
       <div class="pe-ink"><span>Paint</span><button class="pe-picker" aria-haspopup="dialog" aria-label="Choose paint color"></button>
         <output class="pe-paint" aria-label="Selected paint color"></output></div>
@@ -586,8 +586,16 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
     for (const [word, n] of draft.counts) if (alphaOf(word) === 255 && n > most) { most = n; first = word; }
     choose(first || rgbaToWord(0, 0, 0));
   }
-  picker.onclick = () => openPanel('Choose paint color', el =>
-    colorPanel(el, wordToHex(paint), value => choose(hexToWord(value)!), dismiss));
+  picker.onclick = () => {
+    if (panel) return dismiss();
+    openPanel('Choose paint color', el =>
+      colorPanel(el, wordToHex(paint), value => choose(hexToWord(value)!), dismiss));
+  };
+  host.addEventListener('pointerdown', event => {
+    if (!panel?.querySelector('.cp-dialog') || !(event.target instanceof Node) || panel.contains(event.target) || picker.contains(event.target)) return;
+    dismiss();
+    if (view.contains(event.target)) event.stopPropagation();
+  }, true);
 
   function createPalette() {
     const overlay = get<HTMLCanvasElement>('.pe-highlight');
@@ -872,12 +880,15 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
   footprint.appendChild(stamp);
   sheet.appendChild(footprint);
   let shownBrush: Brush | undefined;
+  let hoverPointer: PointerEvent | null = null;
   function clearStamp() {
+    hoverPointer = null;
     footprint.style.display = 'none';
   }
   function previewStamp(event: PointerEvent, p: BrushPoint) {
     if (event.target !== canvas || event.pointerType === 'touch' || event.buttons || stroke ||
         tool !== 'pencil' || mode() === 'original' || saving || panel) return clearStamp();
+    hoverPointer = event;
     if (shownBrush !== brush) {
       stamp.setAttribute('d', brush.points.map(({ x, y }) => 'M' + x + ' ' + (-y) + 'h1v1h-1z').join(''));
       shownBrush = brush;
@@ -891,8 +902,14 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
   }
   canvas.onpointerleave = clearStamp;
   view.addEventListener('pointerdown', clearStamp, true);
-  view.addEventListener('wheel', clearStamp);
-  view.addEventListener('scroll', clearStamp);
+  function refreshStamp() {
+    if (!hoverPointer) return;
+    const { clientX, clientY } = hoverPointer;
+    if (document.elementFromPoint(clientX, clientY) !== canvas) return clearStamp();
+    move(hoverPointer);
+  }
+  view.addEventListener('wheel', refreshStamp);
+  view.addEventListener('scroll', refreshStamp);
 
   function point(event: PointerEvent) {
     const rect = canvas.getBoundingClientRect();
