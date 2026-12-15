@@ -54,7 +54,7 @@ const DESKTOP_STEPS: TutorialStep[] = [
   {
     target: '[data-region="actions-menu"]',
     title: 'Modify Tools',
-    description: 'With a layer selected, these tools are always available:\n\n• Transparency Mask — Remove a chosen color and make it transparent.\n• Crop — Trim the layer to a smaller region.\n• Pixelator / Resize — Resize an image or convert it into pixel art with palette matching and dithering.\n• BG Removal — Remove backgrounds with click, brush, or AI tools.',
+    description: 'With a layer selected, these tools are always available:\n\n• Transparency Mask — Remove a chosen color and make it transparent.\n• Crop — Trim the layer to a smaller region.\n• Pixelator / Resize — Resize an image or convert it into pixel art with palette matching and dithering.\n• Edit pixels — Paint, erase and fill individual pixels of the layer.\n• BG Removal — Remove backgrounds with click, brush, or AI tools.',
     placement: 'left',
   },
   {
@@ -117,7 +117,7 @@ const MOBILE_STEPS: TutorialStep[] = [
   {
     target: '#btn-mobile-properties-toggle',
     title: 'Modify Tools',
-    description: 'With a layer selected, open Properties (⚙) to find the Modify section with these tools:\n\n• Transparency Mask — Remove a color and make it transparent.\n• Crop — Trim the layer to a smaller region.\n• Pixelator / Resize — Resize an image or convert it to pixel art with palette matching and dithering.\n• BG Removal — Remove backgrounds with click, brush, or AI tools.',
+    description: 'With a layer selected, open Properties (⚙) to find the Modify section with these tools:\n\n• Transparency Mask — Remove a color and make it transparent.\n• Crop — Trim the layer to a smaller region.\n• Pixelator / Resize — Resize an image or convert it to pixel art with palette matching and dithering.\n• Edit pixels — Paint, erase and fill individual pixels of the layer.\n• BG Removal — Remove backgrounds with click, brush, or AI tools.',
     placement: 'top',
   },
   {

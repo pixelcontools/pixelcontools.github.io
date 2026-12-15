@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import DraggableModal from './DraggableModal';
 import EyedropperModal from './EyedropperModal';
 import GeoPixelsPaletteModal from './GeoPixelsPaletteModal';
+import { GEOPIXELS_PALETTE } from '../../utils/palettes';
 import GradientPickerModal from './GradientPickerModal';
 import GroupNoiseModal from './GroupNoiseModal';
 import SamplingMaskModal from './SamplingMaskModal';
@@ -15,10 +16,6 @@ interface PixelatorModalProps {
   onClose: () => void;
   layer: Layer;
 }
-
-const GEOPIXELS_PALETTE = [
-  "#FFFFFF", "#F4F59F", "#FFCA3A", "#FF9F1C", "#FF595E", "#E71D36", "#F3BBC2", "#FF85A1", "#BD637D", "#CDB4DB", "#6A4C93", "#4D194D", "#A8D0DC", "#2EC4B6", "#1A535C", "#6D9DCD", "#1982C4", "#A1C181", "#8AC926", "#A0A0A0", "#6B4226", "#505050", "#CFD078", "#145A7A", "#8B1D24", "#C07F7A", "#C49A6C", "#5B7B1C", "#000000"
-];
 
 const WPLACE_PALETTE = [
   "#000000", "#3C3C3C", "#787878", "#AAAAAA", "#D2D2D2", "#FFFFFF", "#600018", "#A50E1E", "#ED1C24", "#FA8072", "#E45C1A", "#FF7F27", "#F6AA09", "#F9DD3B", "#FFFABC", "#9C8431", "#C5AD31", "#E8D45F", "#4A6B3A", "#5A944A", "#84C573", "#0EB968", "#13E67B", "#87FF5E", "#0C816E", "#10AEA6", "#13E1BE", "#0F799F", "#60F7F2", "#BBFAF2", "#28509E", "#4093E4", "#7DC7FF", "#4D31B8", "#6B50F6", "#99B1FB", "#4A4284", "#7A71C4", "#B5AEF1", "#780C99", "#AA38B9", "#E09FF9", "#CB007A", "#EC1F80", "#F38DA9", "#9B5249", "#D18078", "#FAB6A4", "#684634", "#95682A", "#DBA463", "#7B6352", "#9C846B", "#D6B594", "#D18051", "#F8B277", "#FFC5A5", "#6D643F", "#948C6B", "#CDC59E", "#333941", "#6D758D", "#B3B9D1"

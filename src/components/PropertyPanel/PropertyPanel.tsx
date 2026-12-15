@@ -14,7 +14,7 @@ import { useState } from 'react';
  * Property panel component
  * Displays properties for selected layers and canvas settings
  */
-function PropertyPanel() {
+function PropertyPanel({ onEditPixels }: { onEditPixels: (id: string) => void }) {
   const project = useCompositorStore((state) => state.project);
   const selectedLayerIds = useCompositorStore((state) => state.selectedLayerIds);
   const selectedLayers = project.layers.filter((layer) =>
@@ -116,6 +116,18 @@ function PropertyPanel() {
                     <span>Pixelator / Resize</span>
                   </button>
                   <button
+                    id="btn-open-pixel-editor"
+                    onClick={() => onEditPixels(selectedLayers[0].id)}
+                    className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
+                    aria-label="Open pixel editor"
+                  >
+                    <svg className="w-4 h-4 flex-shrink-0 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1z" />
+                      <path d="M14 6l4 4" />
+                    </svg>
+                    <span>Edit pixels</span>
+                  </button>
+                  <button
                     id="btn-open-bg-removal-modal"
                     onClick={() => setIsBgRemovalModalOpen(true)}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
@@ -177,6 +189,7 @@ function PropertyPanel() {
           />
         ) : null;
       })()}
+
     </div>
   );
 }
