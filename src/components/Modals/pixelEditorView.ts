@@ -12,6 +12,7 @@ import {
   alphaOf, createPixelDraft, hexToWord, rgbaToWord, wordToCss, wordToHex, wordToRgba,
 } from '../../utils/pixelEditor';
 import { Layer } from '../../types/compositor.types';
+import { colorPanel } from './pixelEditorColor';
 
 export interface CompositionInfo {
   width: number;
@@ -206,7 +207,7 @@ const STYLE = `
 .pe-root .pe-colors { flex-wrap: wrap; border-top: 1px solid var(--edge); }
 .pe-root .pe-ink { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .pe-root .pe-ink output { font: 12px ui-monospace, monospace; min-width: 62px; }
-.pe-root input[type=color] { padding: 2px; width: 34px; }
+.pe-root .pe-picker { width: 34px; box-shadow: inset 0 0 0 3px var(--soft); }
 .pe-root .pe-search {
   display: flex; flex: 1 1 170px; align-items: center; height: 30px; min-width: 0;
   padding: 0 4px 0 8px; border-radius: 6px; border: 1px solid var(--edge); background: var(--deep);
@@ -257,6 +258,46 @@ const STYLE = `
   background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.5); overflow: auto;
 }
 .pe-root .pe-sub .pe-row { padding: 0; flex-wrap: wrap; }
+.pe-root .cp-dialog { width: min(700px, 95vw); flex-shrink: 0; max-height: 96%; overflow: auto; }
+.pe-root .cp-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.pe-root .cp-layout > div { min-width: 0; }
+.pe-root .cp-head, .pe-root .cp-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pe-root .cp-head { margin-bottom: 12px; }
+.pe-root .cp-actions { justify-content: flex-end; margin-top: 12px; }
+.pe-root .cp-sample { width: 88px; height: 32px; display: flex; border: 1px solid var(--edge); overflow: hidden; border-radius: 6px; }
+.pe-root .cp-sample i { flex: 1; }
+.pe-root .cp-field {
+    height: clamp(120px, 27dvh, 218px); position: relative; cursor: crosshair; touch-action: none;
+    border-radius: 6px; background-image: linear-gradient(transparent, black), linear-gradient(to right, white, transparent);
+}
+.pe-root .cp-dot {
+    position: absolute; width: 13px; height: 13px; border: 2px solid white; border-radius: 50%;
+    transform: translate(-50%, -50%); box-shadow: 0 0 0 1px black, inset 0 0 0 1px black; pointer-events: none;
+}
+.pe-root .cp-dialog .cp-hue {
+    display: block; appearance: none; width: 100%; height: 16px; margin: 14px 0; padding: 0;
+    border-radius: 8px; border: 0; touch-action: none;
+    background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+}
+.pe-root .cp-hue::-webkit-slider-thumb { appearance: none; width: 10px; height: 21px; background: transparent; border-radius: 4px; border: 2px solid white; box-shadow: 0 0 0 1px black; }
+.pe-root .cp-hue::-moz-range-thumb { width: 7px; height: 18px; background: transparent; border: 2px solid white; box-shadow: 0 0 0 1px black; }
+.pe-root .cp-fields { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; }
+.pe-root .cp-fields label { display: flex; align-items: center; gap: 5px; color: var(--sub); }
+.pe-root .cp-fields input { flex: 1; min-width: 0; width: 0; font: 13px ui-monospace, monospace; padding-inline: 5px; }
+.pe-root .cp-fields input[type=number] { appearance: textfield; }
+.pe-root .cp-fields input::-webkit-inner-spin-button { appearance: none; }
+.pe-root .cp-fields input[aria-invalid=true] { border-color: var(--bad); }
+.pe-root .cp-hex { grid-column: 1 / -1; }
+.pe-root .cp-presets { display: grid; grid-template-columns: repeat(16,minmax(0,1fr)); margin-top: 8px; }
+.pe-root .cp-presets button { border: 0; border-radius: 0; min-width: 0; padding: 0; width: 100%; height: auto; aspect-ratio: 1; }
+.pe-root .cp-presets button:is(:hover,:focus-visible,[aria-pressed=true]) { outline: 2px solid white; outline-offset: -3px; box-shadow: inset 0 0 0 1px black, inset 0 0 0 4px black; z-index: 1; }
+@media (max-width: 640px) {
+    .pe-root .cp-layout { grid-template-columns: 1fr; gap: 12px; }
+    .pe-root .cp-dialog { width: min(94vw, 390px); }
+    .pe-root .cp-field { height: 145px; }
+    .pe-root .cp-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .pe-root .cp-actions { position: sticky; bottom: 0; padding: 6px 0; background: var(--panel); z-index: 2; }
+}
 .pe-root .pe-brush-grid { display: grid; gap: 1px; width: min(260px, 100%); aspect-ratio: 1; margin: 0 auto; background: var(--edge); border: 1px solid var(--edge); touch-action: none; }
 .pe-root .pe-brush-grid button { width: auto; height: auto; min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--deep); }
 .pe-root .pe-brush-grid button[aria-pressed=true] { background: var(--accent); }
@@ -362,7 +403,7 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
       <button class="pe-fit">Fit</button>
     </div>
     <div class="pe-row pe-colors">
-      <div class="pe-ink"><span>Paint</span><input type="color" class="pe-picker" aria-label="Choose paint color">
+      <div class="pe-ink"><span>Paint</span><button class="pe-picker" aria-haspopup="dialog" aria-label="Choose paint color"></button>
         <output class="pe-paint" aria-label="Selected paint color"></output></div>
       <div class="pe-search">
         <span aria-hidden="true">#</span>
@@ -412,7 +453,7 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
   const undoBtn = get<HTMLButtonElement>('.pe-undo'), redoBtn = get<HTMLButtonElement>('.pe-redo');
   const save = get<HTMLButtonElement>('.pe-save'), error = get('.pe-error');
   const view = get('.pe-view'), sheet = get('.pe-sheet');
-  const picker = get<HTMLInputElement>('.pe-picker'), search = get<HTMLInputElement>('.pe-search-input');
+  const picker = get<HTMLButtonElement>('.pe-picker'), search = get<HTMLInputElement>('.pe-search-input');
   const gridBtn = get('.pe-toggle'), popup = get('.pe-popup');
   const original = get<HTMLInputElement>('.pe-original'), edits = get<HTMLInputElement>('.pe-edits'), mask = get<HTMLInputElement>('.pe-mask');
   const filled = get<HTMLInputElement>('.pe-filled');
@@ -467,7 +508,7 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
     panel.onpointerdown = e => { if (e.target === panel) dismiss(); };
     host.appendChild(panel);
     setup(box);
-    (box.querySelector('button.pe-primary') as HTMLElement | null)?.focus();
+    (box.querySelector<HTMLElement>('[autofocus], button.pe-primary'))?.focus();
   }
 
   // ── Tools ─────────────────────────────────────────────────────────────
@@ -534,6 +575,7 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
     paint = word;
     const [r, g, b] = wordToRgba(word);
     picker.value = '#' + [r, g, b].map(n => n.toString(16).padStart(2, '0')).join('');
+    picker.style.background = wordToCss(word);
     get('.pe-paint').textContent = wordToHex(word);
     palette.select(word);
     if (tool === 'picker' || tool === 'eraser') selectTool('pencil');
@@ -544,7 +586,8 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
     for (const [word, n] of draft.counts) if (alphaOf(word) === 255 && n > most) { most = n; first = word; }
     choose(first || rgbaToWord(0, 0, 0));
   }
-  picker.oninput = () => choose(hexToWord(picker.value)!);
+  picker.onclick = () => openPanel('Choose paint color', el =>
+    colorPanel(el, wordToHex(paint), value => choose(hexToWord(value)!), dismiss));
 
   function createPalette() {
     const overlay = get<HTMLCanvasElement>('.pe-highlight');
@@ -1066,6 +1109,20 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
     event.stopImmediatePropagation();
     if (event.type !== 'keydown') return;
     const key = event.key.toLowerCase();
+    if (panel && event.target instanceof Element && event.target.closest('.cp-dialog')) {
+      if (key === 'enter' && event.target.matches('.cp-fields input') && !event.isComposing) {
+        event.preventDefault();
+        panel.querySelector<HTMLButtonElement>('.cp-ok')?.click();
+        return;
+      }
+      if (event.target.closest('.cp-presets') && key.startsWith('arrow')) {
+        event.preventDefault();
+        const buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>('.cp-presets button'));
+        const step = key === 'arrowup' ? -16 : key === 'arrowdown' ? 16 : key === 'arrowleft' ? -1 : 1;
+        buttons[buttons.indexOf(event.target as HTMLButtonElement) + step]?.focus();
+        return;
+      }
+    }
     if (event.target === search && key === 'enter' && !event.isComposing) {
       event.preventDefault();
       palette.pickSearch();

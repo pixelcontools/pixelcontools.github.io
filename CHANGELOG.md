@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Click the Paint swatch in Edit pixels to pick a color visually, enter hex or RGBA values, or choose a Windows 95 preset.
 - Edit pixels opens in Pan mode. Hover over a palette color to find its pixels, or hover with Pencil to preview a custom brush. Wide windows show controls on the left.
 - **Edit pixels** layer modifier (Modify menu, below Pixelator / Resize). Paint, erase, fill, pick, draw lines and rectangles on the selected layer at native resolution, with custom brushes, undo/redo, pixel grid, fine zoom, right-drag pan, and pinch / two-finger pan on touch. A compact sortable palette (layer, owned and new/edited colors) supports hex search, and an Original / Edits / Mask view shows exactly what changed. "Preview in composition" shows the draft among the other layers (temporary moves are never saved), and Apply shows a per-color before/after review, then updates only that layer's pixels in one undoable step, preserving every untouched pixel's exact color and alpha.
 - Configurable export border width (1–100px) with slider and number input in Canvas Settings. Previously hardcoded to 1px.
