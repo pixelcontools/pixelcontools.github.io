@@ -125,6 +125,7 @@ const PixelEditorModal: React.FC<PixelEditorModalProps> = ({ isOpen, onClose, la
         title={`Edit pixels — ${layer.name}`}
         noPadding={true}
         modalId="modal-pixel-editor"
+        fillViewport
       >
         <div className="relative w-full h-full">
           <div ref={hostRef} className="absolute inset-0" />

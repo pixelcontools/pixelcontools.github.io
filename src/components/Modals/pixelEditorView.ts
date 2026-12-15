@@ -114,9 +114,12 @@ export function attachGestures(
  */
 function zoomSurface(view: HTMLElement, sheet: HTMLElement, width: number, height: number, onZoom: (zoom: number) => void) {
   let zoom = 1;
+  let fitting = true;
   const api = {
+    get fitting() { return fitting; },
     get zoom() { return zoom; },
     scale(next: number, clientX?: number, clientY?: number, anchor?: { px: number; py: number }) {
+      fitting = false;
       const bounds = view.getBoundingClientRect();
       const old = sheet.getBoundingClientRect();
       const x = clientX ?? bounds.left + view.clientWidth / 2;
@@ -134,6 +137,7 @@ function zoomSurface(view: HTMLElement, sheet: HTMLElement, width: number, heigh
     fit() {
       const ratio = Math.min((view.clientWidth - 16) / width, (view.clientHeight - 16) / height);
       api.scale(ratio);
+      fitting = true;
     },
     anchorAt(x: number, y: number) {
       const rect = sheet.getBoundingClientRect();
@@ -269,6 +273,35 @@ const STYLE = `
 .pe-root .pe-compose .pe-sheet canvas { cursor: move; }
 .pe-root .pe-compose-bar { border-top: 1px solid var(--edge); flex-wrap: wrap; }
 .pe-root .pe-compose-bar span { color: var(--sub); font-size: 12px; }
+.pe-root canvas.pe-highlight {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 100ms;
+}
+.pe-root .pe-sidebar { display: contents; }
+.pe-root .pe-toggle, .pe-root .pe-cancel { margin-left: auto; }
+@media (min-width: 961px) and (min-height: 541px) {
+  .pe-root {
+    display: grid; grid-template-columns: clamp(360px, 26vw, 440px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .pe-root .pe-tools { grid-column: 1 / -1; }
+  .pe-root > .pe-view { grid-area: 2 / 2; }
+  .pe-root .pe-sidebar {
+    grid-area: 2 / 1; display: flex; flex-direction: column; min-height: 0;
+    border-right: 1px solid var(--edge); overflow-y: auto;
+  }
+  .pe-root .pe-status { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; border-top: 0; }
+  .pe-root .pe-coords { grid-column: 3 / -1; text-align: right; }
+  .pe-root .pe-dimensions { grid-column: 1 / 3; }
+  .pe-root .pe-toggle, .pe-root .pe-cancel { margin-left: 0; }
+  .pe-root .pe-sort { flex: 1; min-width: 0; }
+  .pe-root .pe-search { order: 1; flex-basis: 100%; }
+  .pe-root .pe-swatches { flex: 1 0 80px; max-height: none; }
+  .pe-root .pe-footer { display: grid; grid-template-columns: 1fr 1fr; }
+  .pe-root .pe-error { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .pe-root .pe-error:empty { display: none; }
+  .pe-root .pe-stats { text-align: right; }
+  .pe-root .pe-footer button { padding-inline: 4px; }
+}
 @media (max-width: 720px) {
   .pe-root .pe-tools button span { display: none; }
   .pe-root .pe-tools button { padding: 0 6px; }
@@ -277,6 +310,16 @@ const STYLE = `
   .pe-root .pe-colors .pe-sort { flex: 1 1 100%; }
   .pe-root .pe-swatches { margin: 0 6px 6px; max-height: 22dvh; }
   .pe-root .pe-row { padding: 5px 7px; }
+  .pe-root .pe-footer button { padding-inline: 6px; }
+  .pe-root .pe-stats { display: none; }
+}
+@media (max-height: 540px) {
+  .pe-root .pe-row { padding-block: 2px; }
+  .pe-root .pe-tools button span { display: none; }
+  .pe-root .pe-swatches { max-height: 64px; }
+  .pe-root .pe-colors { flex-wrap: nowrap; overflow-x: auto; }
+  .pe-root .pe-search { min-width: 140px; }
+  .pe-root .pe-colors .pe-sort { flex: none; }
 }
 `;
 
@@ -303,11 +346,16 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
       <label><input type="checkbox" class="pe-filled">Fill</label>
     </div>
     <div class="pe-view">
-      <div class="pe-sheet"><canvas class="pe-pixels" aria-label="Layer pixels"></canvas><canvas class="pe-checker" aria-hidden="true"></canvas></div>
+      <div class="pe-sheet">
+        <canvas class="pe-pixels" aria-label="Layer pixels"></canvas>
+        <canvas class="pe-checker" aria-hidden="true"></canvas>
+        <canvas class="pe-highlight" aria-hidden="true"></canvas>
+      </div>
     </div>
+    <div class="pe-sidebar">
     <div class="pe-row pe-status">
       <span class="pe-dimensions"></span><span class="pe-coords"></span>
-      <button class="pe-toggle" style="margin-left:auto" title="Show pixel grid at 8× or higher" aria-pressed="true">Grid</button>
+      <button class="pe-toggle" title="Show pixel grid at 8× or higher" aria-pressed="true">Grid</button>
       <button class="pe-out" aria-label="Zoom out">−</button>
       <span class="pe-zoom"></span>
       <button class="pe-in" aria-label="Zoom in">+</button>
@@ -336,8 +384,9 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
       <button class="pe-preview">Preview in composition</button>
       <span class="pe-stats"></span>
       <span class="pe-error" role="alert"></span>
-      <button style="margin-left:auto" class="pe-cancel">Cancel</button>
+      <button class="pe-cancel">Cancel</button>
       <button class="pe-save pe-primary">Apply changes</button>
+    </div>
     </div>
     <div class="pe-tip" role="tooltip"></div>`;
   root.appendChild(host);
@@ -369,7 +418,7 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
   const filled = get<HTMLInputElement>('.pe-filled');
   const tip = get('.pe-tip');
   let brush: Brush = { size: 5, points: [{ x: 0, y: 0 }] };
-  let tool: EditorTool = 'pencil';
+  let tool: EditorTool = 'pan';
   let stroke: null | { id: number; key: EditorTool; color: number; start: BrushPoint; last: BrushPoint; left: number; top: number; x: number; y: number } = null;
   let panel: HTMLElement | null = null, compose: (() => void) | null = null, saving = false;
   let paint = 0; // active paint color word
@@ -477,7 +526,7 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
     hideOptions();
     openPanel('Brushes', el => brushPanel(el, brush, next => { brush = next; }, dismiss));
   };
-  selectTool('pencil');
+  selectTool('pan');
 
   // ── Palette ───────────────────────────────────────────────────────────
   const palette = createPalette();
@@ -498,6 +547,8 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
   picker.oninput = () => choose(hexToWord(picker.value)!);
 
   function createPalette() {
+    const overlay = get<HTMLCanvasElement>('.pe-highlight');
+    let highlight: ImageData, words: Uint32Array;
     const swatches = get('.pe-swatches');
     const use = get('.pe-use'), clear = get('.pe-clear-search'), sort = get<HTMLSelectElement>('.pe-sort');
     const remember = (key: string, value: string) => { try { localStorage.setItem('pixelEditor.' + key, value); } catch { /* private mode */ } };
@@ -617,6 +668,15 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
     }
     function showTip(e: MouseEvent, section: Section, word: number) {
       if ((e as PointerEvent).pointerType === 'touch') return;
+      if (!highlight) {
+        overlay.width = width;
+        overlay.height = height;
+        highlight = new ImageData(width, height);
+        words = new Uint32Array(highlight.data.buffer);
+      }
+      draft.highlight(words, word, mode());
+      overlay.getContext('2d')!.putImageData(highlight, 0, 0);
+      overlay.style.opacity = '1';
       const n = section.pixels(word);
       tip.innerHTML = '';
       const head = document.createElement('b');
@@ -640,11 +700,17 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
       tip.style.left = Math.max(4, left) + 'px';
       tip.style.top = Math.max(4, top) + 'px';
     }
-    const hideTip = () => { tip.style.display = 'none'; };
+    const hideTip = () => {
+      tip.style.display = 'none';
+      overlay.style.opacity = '0';
+    };
     function renderSection(section: Section, box: DOMRect) {
       const { strip, colors } = section;
       if (!section.el.open) {
-        if (strip.firstChild) strip.replaceChildren();
+        if (strip.firstChild) {
+          hideTip();
+          strip.replaceChildren();
+        }
         section.signature = null;
         return;
       }
@@ -740,8 +806,50 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
   get('.pe-fit').onclick = () => surface.fit();
   gridBtn.onclick = () => {
     gridBtn.setAttribute('aria-pressed', String(gridBtn.getAttribute('aria-pressed') !== 'true'));
-    scale(surface.zoom);
+    sheet.classList.toggle('pe-grid', surface.zoom >= 8 && gridBtn.getAttribute('aria-pressed') === 'true');
   };
+
+  const viewResize = new ResizeObserver(() => {
+    if (surface.fitting && !stroke && !compose && view.clientHeight) surface.fit();
+  });
+  viewResize.observe(view);
+  cleanups.push(() => viewResize.disconnect());
+
+  // Keep hover separate from the draft. Brush offsets use positive Y upwards.
+  const footprint = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const stamp = document.createElementNS(footprint.namespaceURI!, 'path');
+  footprint.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+  footprint.setAttribute('preserveAspectRatio', 'none');
+  footprint.setAttribute('aria-hidden', 'true');
+  footprint.classList.add('pe-footprint');
+  footprint.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;display:none';
+  stamp.setAttribute('vector-effect', 'non-scaling-stroke');
+  stamp.setAttribute('stroke-width', '1');
+  stamp.setAttribute('shape-rendering', 'crispEdges');
+  footprint.appendChild(stamp);
+  sheet.appendChild(footprint);
+  let shownBrush: Brush | undefined;
+  function clearStamp() {
+    footprint.style.display = 'none';
+  }
+  function previewStamp(event: PointerEvent, p: BrushPoint) {
+    if (event.target !== canvas || event.pointerType === 'touch' || event.buttons || stroke ||
+        tool !== 'pencil' || mode() === 'original' || saving || panel) return clearStamp();
+    if (shownBrush !== brush) {
+      stamp.setAttribute('d', brush.points.map(({ x, y }) => 'M' + x + ' ' + (-y) + 'h1v1h-1z').join(''));
+      shownBrush = brush;
+    }
+    stamp.setAttribute('transform', 'translate(' + p.x + ' ' + p.y + ')');
+    stamp.setAttribute('fill', wordToCss(paint));
+    const rgb = parseInt(picker.value.slice(1), 16);
+    const light = (rgb >> 16) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114 > 128000;
+    stamp.setAttribute('stroke', surface.zoom < 5 ? 'none' : light ? 'rgba(0,0,0,.6)' : 'rgba(255,255,255,.75)');
+    footprint.style.display = 'block';
+  }
+  canvas.onpointerleave = clearStamp;
+  view.addEventListener('pointerdown', clearStamp, true);
+  view.addEventListener('wheel', clearStamp);
+  view.addEventListener('scroll', clearStamp);
 
   function point(event: PointerEvent) {
     const rect = canvas.getBoundingClientRect();
@@ -752,7 +860,8 @@ export function mountPixelEditor(root: HTMLElement, options: PixelEditorOptions)
   function move(event: PointerEvent) {
     const p = point(event);
     get('.pe-coords').textContent = 'X ' + p.x + '  Y ' + p.y;
-    if (stroke?.id !== event.pointerId) return;
+    if (!stroke) return previewStamp(event, p);
+    if (stroke.id !== event.pointerId) return;
     const { key, start, last, color } = stroke;
     if (key === 'fill' || key === 'picker') return;
     if (key === 'pan') {

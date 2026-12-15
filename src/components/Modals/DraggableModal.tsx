@@ -10,6 +10,7 @@ interface DraggableModalProps {
   title: string;
   children: React.ReactNode | ((size: { width: number; height: number }) => React.ReactNode);
   initialPosition?: { x: number; y: number };
+  fillViewport?: boolean;
   noPadding?: boolean;
   modalId?: string;
 }
@@ -20,6 +21,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
   title,
   children,
   initialPosition = { x: 100, y: 100 },
+  fillViewport = false,
   noPadding = false,
   modalId,
 }) => {
@@ -193,6 +195,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
 
   return (
     <MobileOrDraggable
+      fillViewport={fillViewport}
       modalId={modalId}
       title={title}
       onClose={onClose}
@@ -217,6 +220,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
  * or the original draggable positioned modal on desktop/landscape.
  */
 const MobileOrDraggable: React.FC<{
+  fillViewport: boolean;
   modalId?: string;
   title: string;
   onClose: () => void;
@@ -232,12 +236,12 @@ const MobileOrDraggable: React.FC<{
   handleResizeMouseDown: (direction: ResizeDirection) => (e: React.MouseEvent) => void;
   children: React.ReactNode;
 }> = ({
-  modalId, title, onClose, position, size, noPadding,
+  modalId, title, onClose, position, size, noPadding, fillViewport,
   setIsDragging, dragStartRef, handleResizeMouseDown, children,
 }) => {
   const isPortrait = usePortraitMode();
 
-  if (isPortrait) {
+  if (isPortrait || fillViewport) {
     // Mobile: centered overlay with backdrop
     return createPortal(
       <div className="fixed inset-0 z-[300] flex items-center justify-center">
@@ -251,7 +255,9 @@ const MobileOrDraggable: React.FC<{
           aria-label={title}
           data-region={modalId || 'modal'}
           className="relative flex flex-col bg-panel-bg border border-border rounded-lg shadow-2xl overflow-hidden"
-          style={{ width: '95vw', height: '90vh', maxWidth: '1200px', maxHeight: '95vh', zIndex: 301 }}
+          style={fillViewport
+            ? { width: '100vw', height: '100dvh', zIndex: 301, borderRadius: 0 }
+            : { width: '95vw', height: '90vh', maxWidth: '1200px', maxHeight: '95vh', zIndex: 301 }}
         >
           {/* Header — not draggable */}
           <div className="flex items-center justify-between px-3 py-2 bg-canvas-bg border-b border-border select-none flex-shrink-0">

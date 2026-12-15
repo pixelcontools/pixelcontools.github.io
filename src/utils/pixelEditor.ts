@@ -72,6 +72,7 @@ export interface PixelDraft {
   finish(): void;
   travel(back: boolean): void;
   render(ctx: CanvasRenderingContext2D, mode: DraftMode, reset?: boolean): void;
+  highlight(output: Uint32Array, word: number, mode: DraftMode): void;
   summary(): SummaryRow[];
   editCounts(): Map<number, number>;
   composite(): ImageData;
@@ -277,6 +278,14 @@ export function createPixelDraft(source: Uint8ClampedArray, width: number, heigh
     get canRedo() { return redo.length > 0; },
     wordAt: (x, y) => pixels[y * width + x],
     draw, fill, revert, finish, travel, render, summary, editCounts,
+    highlight(output, word, mode) {
+      // Match the palette's exact RGBA entries, including partial transparency.
+      const source = mode === 'original' || mode === 'edits' ? display! : pixels;
+      const cyan = rgbaToWord(0, 255, 255, 160), dim = rgbaToWord(0, 0, 0, 120);
+      for (let i = 0; i < source.length; i++) {
+        output[i] = !source[i] ? 0 : source[i] === word ? cyan : dim;
+      }
+    },
     composite: () => image,
   };
 }

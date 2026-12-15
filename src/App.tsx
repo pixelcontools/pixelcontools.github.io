@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import Canvas from './components/Canvas/Canvas';
 import LayerPanel from './components/LayerPanel/LayerPanel';
 import PropertyPanel from './components/PropertyPanel/PropertyPanel';
+import PixelEditorModal from './components/Modals/PixelEditorModal';
 import Toolbar from './components/Toolbar/Toolbar';
 import DebugHistoryModal from './components/DebugMenu/DebugHistoryModal';
 import TextLayerModal from './components/Modals/TextLayerModal';
@@ -23,6 +24,9 @@ import TutorialOverlay, { useTutorialFirstVisit } from './components/Tutorial/Tu
  */
 function App() {
   const project = useCompositorStore((state) => state.project);
+  // Keep the draft mounted when rotation replaces the Properties drawer.
+  const [pixelEditorLayerId, setPixelEditorLayerId] = useState<string | null>(null);
+  const pixelEditorLayer = pixelEditorLayerId && project.layers.find(layer => layer.id === pixelEditorLayerId);
   const isDirty = useCompositorStore((state) => state.isDirty);
   
   // Text layer modal state
@@ -331,7 +335,7 @@ function App() {
                     <button onClick={() => setShowPropertiesDrawer(false)} className="text-gray-400 hover:text-white text-lg px-1">✕</button>
                   </div>
                   <div className="flex-1 overflow-hidden">
-                    <PropertyPanel />
+                    <PropertyPanel onEditPixels={setPixelEditorLayerId} />
                   </div>
                 </div>
               </>
@@ -356,11 +360,15 @@ function App() {
               )}
             </div>
             <div className="w-64 border-l border-border overflow-hidden flex flex-col">
-              <PropertyPanel />
+              <PropertyPanel onEditPixels={setPixelEditorLayerId} />
             </div>
           </>
         )}
       </div>
+
+      {pixelEditorLayer && (
+        <PixelEditorModal isOpen layer={pixelEditorLayer} onClose={() => setPixelEditorLayerId(null)} />
+      )}
 
       {/* Debug History Modal (Ctrl+Shift+D) */}
       <DebugHistoryModal

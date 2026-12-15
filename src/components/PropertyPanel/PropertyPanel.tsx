@@ -8,14 +8,13 @@ import TransparencyMaskModal from '../Modals/TransparencyMaskModal';
 import BgRemovalModal from '../Modals/BgRemovalModal';
 import PixelatorModal from '../Modals/PixelatorModal';
 import CropModal from '../Modals/CropModal';
-import PixelEditorModal from '../Modals/PixelEditorModal';
 import { useState } from 'react';
 
 /**
  * Property panel component
  * Displays properties for selected layers and canvas settings
  */
-function PropertyPanel() {
+function PropertyPanel({ onEditPixels }: { onEditPixels: (id: string) => void }) {
   const project = useCompositorStore((state) => state.project);
   const selectedLayerIds = useCompositorStore((state) => state.selectedLayerIds);
   const selectedLayers = project.layers.filter((layer) =>
@@ -27,8 +26,6 @@ function PropertyPanel() {
   const [pixelatorLayerId, setPixelatorLayerId] = useState<string | null>(null);
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
   const [isBgRemovalModalOpen, setIsBgRemovalModalOpen] = useState(false);
-  const [isPixelEditorOpen, setIsPixelEditorOpen] = useState(false);
-  const [pixelEditorLayerId, setPixelEditorLayerId] = useState<string | null>(null);
 
   return (
     <div className="h-full flex flex-col bg-canvas-bg overflow-hidden" data-region="property-panel">
@@ -120,7 +117,7 @@ function PropertyPanel() {
                   </button>
                   <button
                     id="btn-open-pixel-editor"
-                    onClick={() => { setPixelEditorLayerId(selectedLayers[0].id); setIsPixelEditorOpen(true); }}
+                    onClick={() => onEditPixels(selectedLayers[0].id)}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
                     aria-label="Open pixel editor"
                   >
@@ -189,19 +186,6 @@ function PropertyPanel() {
             isOpen={isPixelatorModalOpen}
             onClose={() => setIsPixelatorModalOpen(false)}
             layer={pixelatorLayer}
-          />
-        ) : null;
-      })()}
-
-      {/* PixelEditorModal — outside the selection guard so its draft survives
-          selection changes while it is open */}
-      {(() => {
-        const pixelEditorLayer = pixelEditorLayerId ? project.layers.find(l => l.id === pixelEditorLayerId) : null;
-        return pixelEditorLayer ? (
-          <PixelEditorModal
-            isOpen={isPixelEditorOpen}
-            onClose={() => { setIsPixelEditorOpen(false); setPixelEditorLayerId(null); }}
-            layer={pixelEditorLayer}
           />
         ) : null;
       })()}
