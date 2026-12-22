@@ -56,11 +56,13 @@ Text and shape editors create temporary preview layers:
 - Text preview ID: `__text_canvas_preview__`
 - Shape preview ID: `__shape_canvas_preview__`
 
-These MUST be filtered out before:
+They also hide the layer being edited; `previewOf` on the preview records which. Pass layers through `withoutPreviewLayers()` (`utils/previewLayers.ts`), which removes the preview and un-hides that layer, before:
 - Saving to `.pixcomp`
 - Exporting to PNG
 - Auto-saving to IndexedDB
 - Pushing to history
+
+New editors should not add preview layers. Use `setLayerPreview()` instead (see `FlipRotateModal`): it lives in `ui`, `CanvasRenderer` draws it in the layer's place, and the project never changes, so nothing needs filtering.
 
 ## Type Conventions
 

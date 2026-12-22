@@ -787,12 +787,38 @@ function kmeans(data: number[][], k: number, maxIterations = 20): Promise<{ cent
             return;
         }
 
-        let centroids: number[][] = [];
-        const tempData = [...data];
-        for (let i = 0; i < k; i++) {
-            const index = Math.floor(Math.random() * tempData.length);
-            centroids.push(tempData.splice(index, 1)[0]);
+        // k-means++: start from colors far apart, so small but distinct colors get
+        // a cluster. The generator is seeded so the same image and settings always
+        // give the same colors.
+        let seed = 1;
+        const random = () => {
+            seed = (seed + 0x6D2B79F5) | 0;
+            let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+        let centroids: number[][] = [data[Math.floor(random() * data.length)]];
+        const nearest = new Float64Array(data.length).fill(Infinity);
+        while (centroids.length < k) {
+            const [r, g, b] = centroids[centroids.length - 1];
+            let total = 0;
+            for (let i = 0; i < data.length; i++) {
+                const d = (data[i][0] - r) ** 2 + (data[i][1] - g) ** 2 + (data[i][2] - b) ** 2;
+                if (d < nearest[i]) nearest[i] = d;
+                total += nearest[i];
+            }
+            if (total === 0) break; // fewer distinct colors than k
+            let target = random() * total;
+            let pick = 0;
+            for (let i = 0; i < data.length; i++) {
+                if (nearest[i] === 0) continue;
+                pick = i;
+                target -= nearest[i];
+                if (target <= 0) break;
+            }
+            centroids.push(data[pick]);
         }
+        k = centroids.length;
 
         let assignments = new Array(data.length);
 
@@ -823,7 +849,7 @@ function kmeans(data: number[][], k: number, maxIterations = 20): Promise<{ cent
                     newCentroids[i][1] /= counts[i];
                     newCentroids[i][2] /= counts[i];
                 } else {
-                    newCentroids[i] = data[Math.floor(Math.random() * data.length)];
+                    newCentroids[i] = data[Math.floor(random() * data.length)];
                 }
             }
 
@@ -858,8 +884,6 @@ async function suggestMissingColors(
     samplingMaskWidth?: number,
     samplingMaskHeight?: number,
 ): Promise<string[]> {
-    if (paletteHex.length === 0) return [];
-    
     const paletteRGB = paletteHex.map(hexToRgb);
     const paletteLAB = paletteRGB.map(rgbToLab);
     
@@ -924,8 +948,9 @@ async function suggestMissingColors(
         const centroidColorRGB = { r: Math.round(c[0]), g: Math.round(c[1]), b: Math.round(c[2]) };
         const centroidColorLAB = rgbToLab(centroidColorRGB);
         
-        // Find closest color in palette using CIELAB
-        let minDeltaE = Infinity;
+        // Find closest color in palette using CIELAB. With no palette yet, every
+        // color is missing equally, so the most common ones rank first.
+        let minDeltaE = paletteLAB.length ? Infinity : 1;
         for (const colorLAB of paletteLAB) {
             const dist = getDeltaE(centroidColorLAB, colorLAB);
             if (dist < minDeltaE) {
@@ -2008,7 +2033,7 @@ self.onmessage = async (e: MessageEvent) => {
         return;
     }
 
-    const { targetWidth, targetHeight, ditherMethod, ditherStrength, palette, resamplingMethod, useKmeans, kmeansColors, brightness, contrast, saturation, vibrance, preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, filterTrivialColors, trivialThreshold, trivialThresholdMode, colorMatchAlgorithm: rawAlgo, preserveDetailThreshold: rawPDT, pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm, samplingMask, samplingMaskWidth, samplingMaskHeight, serpentineDither, gammaCorrectDither, outlineConsistency, outlineColors, clusterCleanup, clusterMinSize } = settings;
+    const { targetWidth, targetHeight, ditherMethod, ditherStrength, palette, resamplingMethod, autoColors, brightness, contrast, saturation, vibrance, preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, filterTrivialColors, trivialThreshold, trivialThresholdMode, colorMatchAlgorithm: rawAlgo, preserveDetailThreshold: rawPDT, pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm, samplingMask, samplingMaskWidth, samplingMaskHeight, serpentineDither, gammaCorrectDither, outlineConsistency, outlineColors, clusterCleanup, clusterMinSize } = settings;
     const colorMatchAlgorithm: ColorMatchAlgorithm = rawAlgo || 'oklab';
     const preserveDetailThreshold: number = rawPDT || 0;
 
@@ -2036,7 +2061,6 @@ self.onmessage = async (e: MessageEvent) => {
             processedImageData = applyEdgeDetection(processedImageData, edgeDetectBlur || 0, 0, edgeDetectAlgorithm || 'sobel');
         }
 
-        // ... [Rest of logic: Resize -> Kmeans -> Dither remains exactly the same] ...
         // 0.75. PixelOE Outline Expansion (pre-downscale step for PixelOE methods)
         const isPixelOE = resamplingMethod === 'pixeloe-nearest' || resamplingMethod === 'pixeloe-contrast' || resamplingMethod === 'pixeloe-k-centroid';
         if (isPixelOE) {
@@ -2099,57 +2123,31 @@ self.onmessage = async (e: MessageEvent) => {
             }
         }
 
-        // 2. K-Means
+        // 2. Auto palette: k-means picks the colors, then the steps below use them
+        // like any other palette
         let generatedPalette: string[] | undefined;
-        if (useKmeans && kmeansColors > 0) {
-           const pixels = resizedImageData.data;
-           const resW = resizedImageData.width;
-           const resH = resizedImageData.height;
-           const hasMask = samplingMask && samplingMask.length > 0 && samplingMaskWidth && samplingMaskHeight;
-           
-           // Collect pixels for K-Means (optionally filtered by sampling mask)
-           const pixelArray: number[][] = [];
-           for (let i = 0; i < pixels.length; i += 4) {
-                if (pixels[i + 3] > 128) {
-                    if (hasMask) {
-                        const pixIdx = i / 4;
-                        const px = pixIdx % resW;
-                        const py = Math.floor(pixIdx / resW);
-                        const mx = Math.floor(px * samplingMaskWidth / resW);
-                        const my = Math.floor(py * samplingMaskHeight / resH);
-                        const maskIdx = my * samplingMaskWidth + mx;
-                        if (maskIdx < samplingMask.length && samplingMask[maskIdx] === 0) continue;
-                    }
-                    pixelArray.push([pixels[i], pixels[i + 1], pixels[i + 2]]);
+        if (autoColors > 0) {
+            const pixels = resizedImageData.data;
+            const resW = resizedImageData.width;
+            const resH = resizedImageData.height;
+            const hasMask = samplingMask && samplingMask.length > 0 && samplingMaskWidth && samplingMaskHeight;
+
+            const pixelArray: number[][] = [];
+            for (let i = 0; i < pixels.length; i += 4) {
+                if (pixels[i + 3] <= 128) continue;
+                if (hasMask) {
+                    const pixIdx = i / 4;
+                    const mx = Math.floor((pixIdx % resW) * samplingMaskWidth / resW);
+                    const my = Math.floor(Math.floor(pixIdx / resW) * samplingMaskHeight / resH);
+                    const maskIdx = my * samplingMaskWidth + mx;
+                    if (maskIdx < samplingMask.length && samplingMask[maskIdx] === 0) continue;
                 }
-           }
-
-            if (pixelArray.length > 0) {
-                const kmeansResult = await kmeans(pixelArray, Math.min(kmeansColors, pixelArray.length));
-                const paletteRGB = kmeansResult.centroids.map(c => ({
-                    r: Math.round(c[0]),
-                    g: Math.round(c[1]),
-                    b: Math.round(c[2])
-                }));
-                
-                generatedPalette = paletteRGB.map(c => 
-                    "#" + ((1 << 24) + (c.r << 16) + (c.g << 8) + c.b).toString(16).slice(1).toUpperCase()
-                );
-
-                const paletteLab = paletteRGB.map(rgbToLab);
-                const paletteOk = colorMatchAlgorithm === 'oklab' ? paletteRGB.map(rgbToOklab) : null;
-                const kmeansCache = new Map<number, FindClosestResult>();
-
-                for (let i = 0; i < pixels.length; i += 4) {
-                    if (pixels[i + 3] > 128) {
-                        const pixelColor = { r: pixels[i], g: pixels[i + 1], b: pixels[i + 2] };
-                        const { color: closestColor } = findClosestColor(pixelColor, paletteRGB, paletteLab, paletteOk, colorMatchAlgorithm, 0, kmeansCache);
-                        pixels[i] = closestColor.r;
-                        pixels[i + 1] = closestColor.g;
-                        pixels[i + 2] = closestColor.b;
-                    }
-                }
+                pixelArray.push([pixels[i], pixels[i + 1], pixels[i + 2]]);
             }
+
+            const { centroids } = await kmeans(pixelArray, autoColors);
+            generatedPalette = [...new Set(centroids.map(c => rgbToHex({ r: c[0], g: c[1], b: c[2] })))];
+            effectivePalette = generatedPalette;
         }
 
         // 3. Dither

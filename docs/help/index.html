@@ -424,6 +424,7 @@
           <div class="nav-children">
             <a href="#" data-section="tools-pixelator">Pixelator / Resize</a>
             <a href="#" data-section="tools-crop">Crop</a>
+            <a href="#" data-section="tools-flip-rotate">Flip / Rotate</a>
             <a href="#" data-section="tools-bg-removal">Background Removal</a>
             <a href="#" data-section="tools-ownership">Ownership</a>
             <a href="#" data-section="tools-transparency">Transparency Mask</a>
@@ -993,12 +994,10 @@
         <table>
           <thead><tr><th>Palette</th><th>Colors</th><th>Notes</th></tr></thead>
           <tbody>
-            <tr><td><strong>GeoPixels</strong></td><td>29</td><td>Official GeoPixels game palette.</td></tr>
-            <tr><td><strong>WPlace</strong></td><td>63</td><td>Full WPlace game palette.</td></tr>
-            <tr><td><strong>WPlace Free</strong></td><td>31</td><td>WPlace Free palette subset.</td></tr>
-            <tr><td><strong>Custom</strong></td><td>User-defined</td><td>Enter hex codes manually or via eyedropper/gradient tools.</td></tr>
-            <tr><td><strong>GeoPixels + Custom</strong></td><td>29 + user</td><td>Combines GeoPixels with your custom colors.</td></tr>
-            <tr><td><strong>None</strong></td><td>—</td><td>No palette matching. Full color output.</td></tr>
+            <tr><td><strong>Preset</strong></td><td>Varies</td><td>Ready-made palettes, including GeoPixels and WPlace.</td></tr>
+            <tr><td><strong>Custom</strong></td><td>User-defined</td><td>Your own colors, with or without the GeoPixels base colors.</td></tr>
+            <tr><td><strong>Auto (from image)</strong></td><td>2–256</td><td>Picks the colors that best represent the image (k-means). <strong>Edit as Custom</strong> copies them to Custom so you can change them.</td></tr>
+            <tr><td><strong>Original colors</strong></td><td>—</td><td>Resizes without changing the palette.</td></tr>
           </tbody>
         </table>
       </div>
@@ -1009,8 +1008,8 @@
         <li><strong>Eyedropper:</strong> Click pixels on the image to pick colors. Supports zoom/pan.</li>
         <li><strong>Gradient Picker:</strong> Draw a line across the image; sampled colors along the line are added. Useful for gradients.</li>
         <li><strong>GeoPixels Lookup:</strong> Click <strong>My Colors</strong>, search players by name, ID, Discord, X or Reddit, and tick one or more to import the colors any (or all) of them own. Pin players to keep them at the top of the list in this browser.</li>
-        <li><strong>K-means Auto-Palette:</strong> Auto-selects the N most representative colors via k-means clustering.</li>
-        <li><strong>Suggest Colors:</strong> Analyzes image and suggests top N visually distinct colors. Toggle "prefer distinct colors" for broader coverage.</li>
+        <li><strong>Find missing colors:</strong> Finds the colors the image needs most that your palette doesn't have. "Prefer distinct colors" gives broader coverage.</li>
+        <li><strong>Prune unused:</strong> Removes colors the preview doesn't use.</li>
         <li><strong>Filter Trivial Colors:</strong> Remove palette entries below a pixel-count or percentage threshold.</li>
       </ul>
 
@@ -1064,6 +1063,22 @@
 
       <h2>Applying</h2>
       <p>Click <strong>Apply</strong> to commit. The layer's <code>imageData</code>, <code>x</code>, <code>y</code>, <code>width</code>, and <code>height</code> are all updated. If this is the only layer, the canvas auto-crops to the new bounds.</p>
+    </section>
+
+    <!-- FLIP / ROTATE -->
+    <section class="doc-section" id="s-tools-flip-rotate">
+      <h1 class="page-title">Flip / Rotate</h1>
+      <p class="page-subtitle">Turn a layer to any angle, or mirror it. Open via <strong>Property Panel → Modify → Flip / Rotate</strong>.</p>
+
+      <ul>
+        <li><strong>Rotate:</strong> drag the preview, use the slider or preset angles, or type an exact angle. Hold <strong>Shift</strong> while dragging to snap to 15°.</li>
+        <li><strong>Flip:</strong> mirrors the image itself before it is rotated.</li>
+        <li><strong>Preview on canvas:</strong> shows the result in place. Nothing changes until you click <strong>Apply</strong>.</li>
+      </ul>
+
+      <h2>Keeping Pixels Exact</h2>
+      <p>90°, 180° and 270° turns and flips move whole pixels, so nothing is lost. At other angles, <strong>Nearest Neighbor</strong> only uses the image's own colors with hard edges; the other filters blend colors for a smoother look.</p>
+      <p>If this is the only layer, the canvas refits to it.</p>
     </section>
 
     <!-- BACKGROUND REMOVAL -->

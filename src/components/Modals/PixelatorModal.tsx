@@ -71,6 +71,15 @@ const COMMON_HEIGHTS = [
   512, 550, 600, 650, 700, 750, 800, 850, 900, 950, 1000
 ];
 
+type PaletteMode = 'preset' | 'custom' | 'auto' | 'none';
+
+/** Palette modes that older saved settings may hold, as today's presets. */
+const LEGACY_PRESETS: Record<string, string> = {
+  geopixels: 'Geopixels Base',
+  wplace: 'WPlace All',
+  'wplace-free': 'WPlace Free',
+};
+
 const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer }) => {
   const updateLayer = useCompositorStore((state) => state.updateLayer);
   const layers = useCompositorStore((state) => state.project.layers);
@@ -92,7 +101,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   const [preprocessBilateralStrength, setPreprocessBilateralStrength] = useState<number>(50);
   const [preprocessEdgeDetect, setPreprocessEdgeDetect] = useState<boolean>(false);
   const [bcsEnabled, setBcsEnabled] = useState<boolean>(false);
-  const [paletteMode, setPaletteMode] = useState<'geopixels' | 'wplace' | 'wplace-free' | 'custom' | 'geopixels+custom' | 'preset' | 'none'>('preset');
+  const [paletteMode, setPaletteMode] = useState<PaletteMode>('preset');
   const [customPaletteInput, setCustomPaletteInput] = useState<string>('');
   const [selectedPreset, setSelectedPreset] = useState<string>('Geopixels Base');
   const [includeGeopixelsBase, setIncludeGeopixelsBase] = useState<boolean>(true);
@@ -103,8 +112,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
   const [isPaletteVisualizationOpen, setIsPaletteVisualizationOpen] = useState(true);
   const [isPaletteOpen, setIsPaletteOpen] = useState<boolean>(true);
-  const [useKmeans, setUseKmeans] = useState<boolean>(false);
   const [kmeansColors, setKmeansColors] = useState<number>(16);
+  const autoColorCount = Math.min(256, Math.max(2, Math.round(kmeansColors)));
   const [suggestedColors, setSuggestedColors] = useState<string[]>([]);
   const [suggestCount, setSuggestCount] = useState<number>(8);
   const [isSuggesting, setIsSuggesting] = useState<boolean>(false);
@@ -194,10 +203,25 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   const jobIdRef = useRef<number>(0);
   const [settingsLoaded, setSettingsLoaded] = useState<boolean>(false);
 
-  // Track previous state to restore K-Means when switching back to 'none'
-  const wasKmeansEnabledRef = useRef<boolean>(false);
-  const prevPaletteModeRef = useRef<string>(paletteMode);
   const debounceTimeRef = useRef<number>(750);
+
+  /** Restore the palette choice from saved settings or a profile, old or new. */
+  const applySavedPalette = useCallback((s: Record<string, any>) => {
+    if (s.selectedPreset != null) setSelectedPreset(s.selectedPreset);
+    if (s.includeGeopixelsBase != null) setIncludeGeopixelsBase(s.includeGeopixelsBase);
+    if (s.kmeansColors != null) setKmeansColors(s.kmeansColors);
+    if (LEGACY_PRESETS[s.paletteMode]) {
+      setPaletteMode('preset');
+      setSelectedPreset(LEGACY_PRESETS[s.paletteMode]);
+    } else if (s.paletteMode === 'geopixels+custom') {
+      setPaletteMode('custom');
+      setIncludeGeopixelsBase(true);
+    } else if (s.useKmeans) {
+      setPaletteMode('auto'); // k-means used to be a checkbox under "No Recoloring"
+    } else if (s.paletteMode) {
+      setPaletteMode(s.paletteMode);
+    }
+  }, []);
 
   const analyzePreviewColors = (imageData: ImageData) => {
     previewImageDataRef.current = imageData;
@@ -233,6 +257,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   // Helper to (re)create worker with message handler
   const createWorker = useCallback(() => {
     workerRef.current?.terminate();
+    setIsSuggesting(false); // a running color search ends with its worker
     const w = new PixelatorWorker();
     w.onmessage = (e) => {
       const { type, imageData, message, suggestions, generatedPalette } = e.data;
@@ -304,15 +329,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
         if (s.preprocessBilateralStrength != null) setPreprocessBilateralStrength(s.preprocessBilateralStrength);
         if (s.preprocessEdgeDetect != null) setPreprocessEdgeDetect(s.preprocessEdgeDetect);
         if (s.bcsEnabled != null) setBcsEnabled(s.bcsEnabled);
-        if (s.paletteMode) {
-          // Migrate old geopixels+custom to custom
-          setPaletteMode(s.paletteMode === 'geopixels+custom' ? 'custom' : s.paletteMode);
-        }
-        if (s.includeGeopixelsBase != null) setIncludeGeopixelsBase(s.includeGeopixelsBase);
-        else if (s.paletteMode === 'geopixels+custom') setIncludeGeopixelsBase(true);
-        if (s.selectedPreset != null) setSelectedPreset(s.selectedPreset);
-        if (s.useKmeans != null) setUseKmeans(s.useKmeans);
-        if (s.kmeansColors != null) setKmeansColors(s.kmeansColors);
+        applySavedPalette(s);
         if (s.brightness != null) setBrightness(s.brightness);
         if (s.contrast != null) setContrast(s.contrast);
         if (s.saturation != null) setSaturation(s.saturation);
@@ -345,13 +362,13 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
       if (rawPresets) setPresets(JSON.parse(rawPresets));
     } catch { /* ignore */ }
     setSettingsLoaded(true);
-  }, []);
+  }, [applySavedPalette]);
 
   // Save settings to localStorage whenever they change
   const settingsToSave = useMemo(() => ({
     targetHeight, resamplingMethod, ditherMethod, ditherStrength,
     preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, bcsEnabled, paletteMode,
-    useKmeans, kmeansColors, brightness, contrast, saturation, vibrance,
+    kmeansColors, brightness, contrast, saturation, vibrance,
     colorMatchAlgorithm, preserveDetailThreshold,
     filterTrivialColors, trivialThreshold, trivialThresholdMode,
     pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm,
@@ -360,7 +377,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     autoUpdate, isPaletteVisualizationOpen, isExtraFeaturesOpen, includeGeopixelsBase, selectedPreset,
   }), [targetHeight, resamplingMethod, ditherMethod, ditherStrength,
     preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, bcsEnabled, paletteMode,
-    useKmeans, kmeansColors, brightness, contrast, saturation, vibrance,
+    kmeansColors, brightness, contrast, saturation, vibrance,
     colorMatchAlgorithm, preserveDetailThreshold,
     filterTrivialColors, trivialThreshold, trivialThresholdMode,
     pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm,
@@ -401,10 +418,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
 
   // Helper to parse custom palette
   const getPalette = useCallback(() => {
-    if (paletteMode === 'none') return [];
-    if (paletteMode === 'geopixels') return GEOPIXELS_PALETTE;
-    if (paletteMode === 'wplace') return WPLACE_PALETTE;
-    if (paletteMode === 'wplace-free') return WPLACE_FREE_PALETTE;
+    // Auto colors are picked by the worker
+    if (paletteMode === 'none' || paletteMode === 'auto') return [];
 
     // Parse custom input
     const rawInput = customPaletteInput.trim();
@@ -449,42 +464,28 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
       }
       return customColors;
     }
-    // Backward compat: old saved settings with geopixels+custom
-    if (paletteMode === 'geopixels+custom') {
-      const merged = [...GEOPIXELS_PALETTE];
-      for (const color of customColors) {
-        if (!merged.includes(color.toUpperCase())) merged.push(color.toUpperCase());
-      }
-      return merged;
-    }
-
     return [];
   }, [paletteMode, customPaletteInput, selectedPreset, includeGeopixelsBase]);
 
-  // Handle K-Means state when palette mode changes
-  useEffect(() => {
-    // Leaving 'none' mode
-    if (prevPaletteModeRef.current === 'none' && paletteMode !== 'none') {
-      if (useKmeans) {
-        wasKmeansEnabledRef.current = true;
-        setUseKmeans(false);
-      } else {
-        wasKmeansEnabledRef.current = false;
-      }
-    }
-    // Entering 'none' mode
-    else if (prevPaletteModeRef.current !== 'none' && paletteMode === 'none') {
-      if (wasKmeansEnabledRef.current) {
-        setUseKmeans(true);
-      }
-    }
-    // Ensure K-Means is off if not in 'none' mode (cleanup/safety)
-    else if (paletteMode !== 'none' && useKmeans) {
-      setUseKmeans(false);
-    }
+  // The palette on screen, including colors Auto picked
+  const shownPalette = useMemo(
+    () => (paletteMode === 'auto' ? generatedPalette : getPalette()),
+    [paletteMode, generatedPalette, getPalette]
+  );
 
-    prevPaletteModeRef.current = paletteMode;
-  }, [paletteMode, useKmeans]);
+  /** Make these the whole Custom palette, so the picture stays as previewed. */
+  const switchToCustom = useCallback((colors: string[]) => {
+    const next = colors.join(', ');
+    const existing = customPaletteInput.trim();
+    if (
+      paletteMode !== 'custom' && existing && existing !== next &&
+      !window.confirm(`Replace your Custom palette with these ${colors.length} colors?`)
+    ) return;
+    debounceTimeRef.current = 100;
+    setCustomPaletteInput(next);
+    setIncludeGeopixelsBase(false); // base colors in use are already in the list
+    setPaletteMode('custom');
+  }, [customPaletteInput, paletteMode]);
 
   // Trigger Processing
   const processImage = useCallback(() => {
@@ -528,8 +529,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
           ditherStrength,
           palette,
           resamplingMethod,
-          useKmeans,
-          kmeansColors,
+          autoColors: paletteMode === 'auto' ? autoColorCount : 0,
           brightness: bcsEnabled ? brightness : 0,
           contrast: bcsEnabled ? contrast : 0,
           saturation: bcsEnabled ? saturation : 0,
@@ -563,7 +563,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     };
     img.src = layer.imageData;
 
-  }, [layer.imageData, targetHeight, targetWidth, ditherMethod, ditherStrength, getPalette, resamplingMethod, useKmeans, kmeansColors, brightness, contrast, saturation, vibrance, bcsEnabled, preprocessSharpening, preprocessSharpeningStrength, preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, filterTrivialColors, trivialThreshold, trivialThresholdMode, colorMatchAlgorithm, preserveDetailThreshold, pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm, serpentineDither, gammaCorrectDither, outlineConsistency, outlineColors, clusterCleanup, clusterMinSize, createWorker, samplingMaskEnabled, samplingMask, samplingMaskDims]);
+  }, [layer.imageData, targetHeight, targetWidth, ditherMethod, ditherStrength, getPalette, resamplingMethod, paletteMode, autoColorCount, brightness, contrast, saturation, vibrance, bcsEnabled, preprocessSharpening, preprocessSharpeningStrength, preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, filterTrivialColors, trivialThreshold, trivialThresholdMode, colorMatchAlgorithm, preserveDetailThreshold, pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm, serpentineDither, gammaCorrectDither, outlineConsistency, outlineColors, clusterCleanup, clusterMinSize, createWorker, samplingMaskEnabled, samplingMask, samplingMaskDims]);
 
   // Debounced Effect
   useEffect(() => {
@@ -585,8 +585,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     paletteMode,
     customPaletteInput,
     resamplingMethod,
-    useKmeans,
-    kmeansColors,
+    autoColorCount,
     brightness,
     contrast,
     saturation,
@@ -770,10 +769,6 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     if (!workerRef.current || !layer.imageData) return;
 
     const palette = getEffectivePalette();
-    if (palette.length === 0) {
-      alert('Please select a palette first to find missing colors.');
-      return;
-    }
 
     setIsSuggesting(true);
 
@@ -813,50 +808,34 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     } else {
       setCustomPaletteInput(`${existingText}, ${newColors}`);
     }
+    setSuggestedColors([]);
   };
 
-  // Remove a color from the palette (switches to custom mode for built-in palettes)
   const handleRemoveColor = useCallback((colorToRemove: string) => {
-    const currentPalette = getPalette();
-    const surviving = currentPalette.filter(c => c.toUpperCase() !== colorToRemove.toUpperCase());
-    if (surviving.length === 0) { setContextMenu(null); return; }
-    setCustomPaletteInput(surviving.join(', '));
-    if (paletteMode !== 'custom') setPaletteMode('custom');
     setContextMenu(null);
-  }, [getPalette, paletteMode]);
+    const surviving = shownPalette.filter(c => c.toUpperCase() !== colorToRemove.toUpperCase());
+    if (surviving.length > 0) switchToCustom(surviving);
+  }, [shownPalette, switchToCustom]);
 
-  // Replace a color in the palette with a new hex value
   const handleReplaceColor = useCallback((oldColor: string, newHex: string) => {
     const cleaned = newHex.trim().replace(/^#/, '');
     if (!/^[0-9A-Fa-f]{6}$/.test(cleaned)) return;
     const newColor = '#' + cleaned.toUpperCase();
-    const currentPalette = getPalette();
-    const updated = currentPalette.map(c => c.toUpperCase() === oldColor.toUpperCase() ? newColor : c);
-    setCustomPaletteInput(updated.join(', '));
-    if (paletteMode !== 'custom') setPaletteMode('custom');
     setContextMenu(null);
-  }, [getPalette, paletteMode]);
+    switchToCustom(shownPalette.map(c => c.toUpperCase() === oldColor.toUpperCase() ? newColor : c));
+  }, [shownPalette, switchToCustom]);
 
-  // Prune unused colors — remove colors with 0 pixels in the preview
+  // Remove colors with 0 pixels in the preview
   const handlePruneColors = useCallback(() => {
-    if (colorStats.size === 0) return;
-    const currentPalette = getPalette();
-
-    const survivingColors = currentPalette.filter(color => {
-      const stats = colorStats.get(color);
-      return stats != null && stats.count > 0;
-    });
-
-    if (survivingColors.length === 0) return;
-
-    setCustomPaletteInput(survivingColors.join(', '));
-    if (paletteMode !== 'custom') setPaletteMode('custom');
-  }, [colorStats, getPalette, paletteMode]);
+    const surviving = shownPalette.filter(color => (colorStats.get(color)?.count ?? 0) > 0);
+    if (surviving.length > 0) switchToCustom(surviving);
+  }, [colorStats, shownPalette, switchToCustom]);
 
   // Click handler for palette swatches — shows action menu
   const handleSwatchContextMenu = useCallback((e: React.MouseEvent, color: string) => {
     e.stopPropagation();
-    setContextMenu({ x: e.clientX, y: e.clientY, color });
+    // Keep the whole menu on screen
+    setContextMenu({ x: Math.min(e.clientX, window.innerWidth - 260), y: Math.min(e.clientY, window.innerHeight - 150), color });
   }, []);
 
   // Dismiss context menu on click outside
@@ -910,7 +889,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
 
   // Active color count
   const activeColorCount = useMemo(() => {
-    const palette = getPalette();
+    const palette = shownPalette;
     if (colorStats.size === 0) return { active: 0, total: palette.length };
     let active = 0;
     for (const color of palette) {
@@ -918,7 +897,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
       if (stats && stats.count > 0) active++;
     }
     return { active, total: palette.length };
-  }, [getPalette, colorStats]);
+  }, [shownPalette, colorStats]);
 
   // Reset all settings to defaults
   const handleResetSettings = useCallback(() => {
@@ -930,8 +909,9 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     setPreprocessBilateralStrength(50);
     setPreprocessEdgeDetect(false);
     setBcsEnabled(false);
-    setPaletteMode('geopixels');
-    setUseKmeans(false);
+    setPaletteMode('preset');
+    setSelectedPreset('Geopixels Base');
+    setIncludeGeopixelsBase(true);
     setKmeansColors(16);
     setBrightness(0);
     setContrast(0);
@@ -971,8 +951,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   // ─── Preset management ─────────────────────────────────────────────
   const getCurrentSettings = useCallback((): Record<string, any> => ({
     targetHeight, resamplingMethod, ditherMethod, ditherStrength,
-    preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, bcsEnabled,
-    useKmeans, kmeansColors, brightness, contrast, saturation, vibrance,
+    preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, bcsEnabled, paletteMode,
+    kmeansColors, brightness, contrast, saturation, vibrance,
     colorMatchAlgorithm, preserveDetailThreshold,
     filterTrivialColors, trivialThreshold, trivialThresholdMode,
     pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm,
@@ -980,8 +960,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     outlineConsistency, outlineColors, clusterCleanup, clusterMinSize,
     autoUpdate, customPaletteInput, selectedPreset, includeGeopixelsBase,
   }), [targetHeight, resamplingMethod, ditherMethod, ditherStrength,
-    preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, bcsEnabled,
-    useKmeans, kmeansColors, brightness, contrast, saturation, vibrance,
+    preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, bcsEnabled, paletteMode,
+    kmeansColors, brightness, contrast, saturation, vibrance,
     colorMatchAlgorithm, preserveDetailThreshold,
     filterTrivialColors, trivialThreshold, trivialThresholdMode,
     pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm,
@@ -1007,9 +987,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     if (settings.preprocessBilateralStrength != null) setPreprocessBilateralStrength(settings.preprocessBilateralStrength);
     if (settings.preprocessEdgeDetect != null) setPreprocessEdgeDetect(settings.preprocessEdgeDetect);
     if (settings.bcsEnabled != null) setBcsEnabled(settings.bcsEnabled);
-    if (settings.paletteMode) setPaletteMode(settings.paletteMode);
-    if (settings.useKmeans != null) setUseKmeans(settings.useKmeans);
-    if (settings.kmeansColors != null) setKmeansColors(settings.kmeansColors);
+    applySavedPalette(settings);
     if (settings.brightness != null) setBrightness(settings.brightness);
     if (settings.contrast != null) setContrast(settings.contrast);
     if (settings.saturation != null) setSaturation(settings.saturation);
@@ -1035,13 +1013,9 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     if (settings.gammaCorrectDither != null) setGammaCorrectDither(settings.gammaCorrectDither);
     if (settings.autoUpdate != null) setAutoUpdate(settings.autoUpdate);
     if (settings.customPaletteInput != null) setCustomPaletteInput(settings.customPaletteInput);
-    if (settings.selectedPreset != null) setSelectedPreset(settings.selectedPreset);
-    if (settings.includeGeopixelsBase != null) setIncludeGeopixelsBase(settings.includeGeopixelsBase);
-    // Migrate old geopixels+custom profiles
-    if (settings.paletteMode === 'geopixels+custom') { setPaletteMode('custom'); setIncludeGeopixelsBase(true); }
     debounceTimeRef.current = 100;
     setIsPresetsModalOpen(false);
-  }, []);
+  }, [applySavedPalette]);
 
   const deletePreset = useCallback((index: number) => {
     const updated = presets.filter((_, i) => i !== index);
@@ -1059,16 +1033,9 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   }, [presets]);
 
   const sortedPalette = useMemo(() => {
-    let currentPalette = getPalette();
+    if (colorStats.size === 0) return shownPalette;
 
-    // Use generated palette if available and we're in 'none' mode with K-Means
-    if (paletteMode === 'none' && useKmeans && generatedPalette.length > 0) {
-      currentPalette = generatedPalette;
-    }
-
-    if (colorStats.size === 0) return currentPalette;
-
-    return [...currentPalette].sort((a, b) => {
+    return [...shownPalette].sort((a, b) => {
       const countA = colorStats.get(a)?.count || 0;
       const countB = colorStats.get(b)?.count || 0;
 
@@ -1080,7 +1047,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
       // If counts are equal, keep original order (stable sort)
       return 0;
     });
-  }, [getPalette, colorStats, generatedPalette, paletteMode, useKmeans]);
+  }, [shownPalette, colorStats]);
 
   const handleCopyPalette = () => {
     if (sortedPalette.length > 0) {
@@ -1129,7 +1096,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
       setCustomPaletteInput(`${existing}, ${newColors}`);
     }
     // Auto-switch to custom if not already
-    if (paletteMode !== 'custom' && paletteMode !== 'geopixels+custom') {
+    if (paletteMode !== 'custom') {
       debounceTimeRef.current = 100;
       setPaletteMode('custom');
     }
@@ -1146,25 +1113,10 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
       setCustomPaletteInput(`${existing}, ${newColors}`);
     }
     // Auto-switch to custom if not already
-    if (paletteMode !== 'custom' && paletteMode !== 'geopixels+custom') {
+    if (paletteMode !== 'custom') {
       debounceTimeRef.current = 100;
       setPaletteMode('custom');
     }
-  };
-
-  // K-Means: Send generated palette colors to Custom text field
-  const handleSendKmeansToCustom = () => {
-    if (generatedPalette.length === 0) return;
-    const newColors = generatedPalette.join(', ');
-    const existing = customPaletteInput.trim();
-    if (existing === '') {
-      setCustomPaletteInput(newColors);
-    } else {
-      setCustomPaletteInput(`${existing}, ${newColors}`);
-    }
-    // Switch to Custom mode
-    debounceTimeRef.current = 100;
-    setPaletteMode('custom');
   };
 
   return (
@@ -1338,33 +1290,22 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
               {isPaletteOpen && (
               <div className="space-y-2">
               <div className="flex flex-col space-y-1">
-                <label className="flex items-center space-x-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="palette"
-                    checked={paletteMode === 'preset'}
-                    onChange={() => { debounceTimeRef.current = 100; setPaletteMode('preset'); }}
-                  />
-                  <span className="text-sm">Presets</span>
-                </label>
-                <label className="flex items-center space-x-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="palette"
-                    checked={paletteMode === 'custom'}
-                    onChange={() => { debounceTimeRef.current = 100; setPaletteMode('custom'); }}
-                  />
-                  <span className="text-sm">Custom</span>
-                </label>
-                <label className="flex items-center space-x-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="palette"
-                    checked={paletteMode === 'none'}
-                    onChange={() => { debounceTimeRef.current = 100; setPaletteMode('none'); }}
-                  />
-                  <span className="text-sm">No Recoloring (Resize Only)</span>
-                </label>
+                {([
+                  ['preset', 'Preset'],
+                  ['custom', 'Custom'],
+                  ['auto', 'Auto (from image)'],
+                  ['none', 'Original colors'],
+                ] as [PaletteMode, string][]).map(([mode, label]) => (
+                  <label key={mode} className="flex items-center space-x-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="palette"
+                      checked={paletteMode === mode}
+                      onChange={() => { debounceTimeRef.current = 100; setPaletteMode(mode); }}
+                    />
+                    <span className="text-sm">{label}</span>
+                  </label>
+                ))}
               </div>
 
               {paletteMode === 'preset' && (
@@ -1378,6 +1319,30 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                       <option key={p.label} value={p.label}>{p.label} ({p.palette.length} colors)</option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {paletteMode === 'auto' && (
+                <div className="flex items-center gap-2">
+                  <label htmlFor="pixelator-auto-colors" className="text-xs text-gray-400">Colors</label>
+                  <input
+                    id="pixelator-auto-colors"
+                    type="number"
+                    min="2"
+                    max="256"
+                    value={kmeansColors || ''}
+                    onChange={(e) => setKmeansColors(Number(e.target.value))}
+                    onBlur={() => setKmeansColors(autoColorCount)}
+                    className="w-16 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm"
+                  />
+                  <button
+                    onClick={() => switchToCustom(generatedPalette)}
+                    disabled={generatedPalette.length === 0}
+                    className="flex-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white text-xs font-medium rounded transition-colors"
+                    title="Copy these colors to Custom, where you can change them"
+                  >
+                    Edit as Custom
+                  </button>
                 </div>
               )}
 
@@ -1398,50 +1363,89 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                     />
                     <span className="text-xs text-gray-400">Include Geopixels Base Colors</span>
                   </label>
-                  <div className="flex items-center gap-2">
+                </div>
+              )}
+
+              {paletteMode === 'custom' && (
+                <div className="space-y-2 border-t border-gray-700 pt-2">
+                  <div className="text-xs font-semibold text-gray-400 uppercase">Add colors</div>
+                  <div className="flex gap-2">
                     <button
                       onClick={() => setIsEyedropperOpen(true)}
-                      className="flex-1 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-red-300 text-xs font-medium rounded transition-colors"
+                      className="flex-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-red-300 text-xs font-medium rounded transition-colors"
+                      title="Pick colors from the image"
                     >
                       Eyedropper
                     </button>
                     <button
                       onClick={() => setIsGeoPixelsPaletteOpen(true)}
-                      className="flex-1 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-blue-300 text-xs font-medium rounded transition-colors"
-                      title="Fetch your owned colors from GeoPixels"
+                      className="flex-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-blue-300 text-xs font-medium rounded transition-colors"
+                      title="Fetch owned colors from GeoPixels"
                     >
                       My Colors
                     </button>
-                    <div className="group relative">
-                      <span className="cursor-help text-xs text-blue-400">?</span>
-                      <div className="absolute bottom-full right-0 mb-2 w-52 p-2 bg-gray-900 border border-gray-600 rounded shadow-xl text-xs text-gray-300 hidden group-hover:block z-50">
-                        Select colors to use from template image
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
                     <button
                       onClick={() => setIsGradientPickerOpen(true)}
-                      className="flex-1 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-purple-300 text-xs font-medium rounded transition-colors"
+                      className="flex-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-purple-300 text-xs font-medium rounded transition-colors"
                       title="Drag across the image to capture gradient colors"
                     >
                       Gradients
                     </button>
-                    <button
-                      onClick={() => setIsGroupNoiseOpen(true)}
-                      className="flex-1 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-yellow-300 text-xs font-medium rounded transition-colors"
-                      title="Detect and merge colors that are too similar (triggers Group Noise on GeoPixels)"
-                    >
-                      Group Noise
-                    </button>
-                    <div className="invisible">
-                      <span className="cursor-help text-xs text-blue-400">?</span>
-                    </div>
                   </div>
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1 text-xs text-gray-300" title="Colors the image needs that your palette doesn't have">Find missing colors</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="32"
+                      value={suggestCount}
+                      onChange={(e) => setSuggestCount(Math.max(1, Math.min(32, Number(e.target.value))))}
+                      className="w-12 bg-gray-800 border border-gray-600 rounded px-1 py-0.5 text-xs text-center"
+                      aria-label="How many missing colors to find"
+                    />
+                    <button
+                      onClick={handleSuggestColors}
+                      disabled={isSuggesting}
+                      className="px-3 py-1 bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-xs rounded transition-colors"
+                    >
+                      {isSuggesting ? '...' : 'Find'}
+                    </button>
+                  </div>
+                  <label className="flex items-center space-x-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={preferDistinctColors}
+                      onChange={(e) => setPreferDistinctColors(e.target.checked)}
+                      className="rounded border-gray-600 bg-gray-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-gray-800"
+                    />
+                    <span className="text-xs text-gray-400">Prefer distinct colors</span>
+                  </label>
+
+                  {suggestedColors.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-1 bg-gray-900 p-2 rounded border border-gray-700">
+                        {suggestedColors.map((color, idx) => (
+                          <div
+                            key={idx}
+                            className="w-8 h-8 rounded border border-gray-500 cursor-pointer hover:border-white"
+                            style={{ backgroundColor: color }}
+                            title={`${color} - Click to copy`}
+                            onClick={() => { navigator.clipboard.writeText(color); }}
+                          />
+                        ))}
+                      </div>
+                      <button
+                        onClick={handleAddSuggestedToCustom}
+                        className="w-full px-2 py-1 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded transition-colors"
+                      >
+                        Add to palette
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Palette Visualization */}
+              {paletteMode !== 'none' && (
               <div className="border-t border-gray-700 pt-2">
                 <div className="flex items-center justify-between mb-2">
                   <button
@@ -1492,21 +1496,9 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                       )}
                     </div>
 
-                    {/* Active color count + Prune */}
                     {activeColorCount.total > 0 && colorStats.size > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-xs text-gray-500">
-                          {activeColorCount.active} / {activeColorCount.total} colors used
-                        </div>
-                        {colorStats.size > 0 && (
-                          <button
-                            onClick={handlePruneColors}
-                            className="w-full px-2 py-1 bg-red-900/50 hover:bg-red-800/60 text-red-300 text-xs rounded border border-red-700/50 transition-colors"
-                            title="Remove all palette colors that have zero pixels in the current preview"
-                          >
-                            Prune Unused Colors
-                          </button>
-                        )}
+                      <div className="text-xs text-gray-500">
+                        {activeColorCount.active} / {activeColorCount.total} colors used
                       </div>
                     )}
 
@@ -1615,226 +1607,145 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         )}
                       </div>
                     )}
-
-                    {/* Filter trivial colors — available for all palette modes except 'none' */}
-                    {paletteMode !== 'none' && (
-                      <div className="space-y-2 border-t border-gray-700 pt-2 pb-0">
-                        <div className="flex items-center gap-2">
-                          <label className="flex items-center space-x-2 cursor-pointer flex-shrink-0">
-                            <input 
-                              type="checkbox" 
-                              checked={filterTrivialColors}
-                              onChange={(e) => setFilterTrivialColors(e.target.checked)}
-                              className="rounded border-gray-600 bg-gray-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-gray-800"
-                              title={trivialThresholdMode === 'percent'
-                                ? `Ignore colors below ${trivialThreshold}% usage during processing`
-                                : `Ignore colors with fewer than ${trivialThreshold} pixels during processing`}
-                            />
-                            <span className="text-xs text-gray-400">Filter trivial colors</span>
-                          </label>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <span className="text-xs text-gray-500">&lt;</span>
-                          <div className="flex items-center">
-                            <input
-                              type="text"
-                              value={displayTrivialThreshold}
-                              onChange={(e) => {
-                                setDisplayTrivialThreshold(e.target.value);
-                                const val = parseFloat(e.target.value);
-                                if (trivialThresholdMode === 'percent') {
-                                  if (!isNaN(val) && val > 0 && val <= 100) {
-                                    setTrivialThreshold(val);
-                                  }
-                                } else {
-                                  if (!isNaN(val) && val > 0 && Number.isFinite(val)) {
-                                    setTrivialThreshold(val);
-                                  }
-                                }
-                              }}
-                              onBlur={() => {
-                                const val = parseFloat(displayTrivialThreshold);
-                                if (trivialThresholdMode === 'percent') {
-                                  if (isNaN(val) || val <= 0) {
-                                    setTrivialThreshold(0.1);
-                                    setDisplayTrivialThreshold('0.1');
-                                  } else {
-                                    setDisplayTrivialThreshold(String(val));
-                                  }
-                                } else {
-                                  if (isNaN(val) || val <= 0) {
-                                    setTrivialThreshold(1);
-                                    setDisplayTrivialThreshold('1');
-                                  } else {
-                                    const rounded = Math.round(val);
-                                    setTrivialThreshold(rounded);
-                                    setDisplayTrivialThreshold(String(rounded));
-                                  }
-                                }
-                              }}
-                              className="w-14 bg-gray-800 border border-gray-600 rounded-l px-1.5 py-0.5 text-xs text-center font-mono"
-                              title={trivialThresholdMode === 'percent'
-                                ? 'Threshold percentage for trivial color filtering'
-                                : 'Minimum pixel count for a color to be kept'}
-                            />
-                            <div className="flex flex-col">
-                              <button
-                                onClick={() => {
-                                  const step = trivialThresholdMode === 'percent' ? 0.01 : 1;
-                                  const max = trivialThresholdMode === 'percent' ? 100 : 999999;
-                                  const next = Math.min(max, trivialThresholdMode === 'percent'
-                                    ? Math.round((trivialThreshold + step) * 100) / 100
-                                    : trivialThreshold + step);
-                                  setTrivialThreshold(next);
-                                  setDisplayTrivialThreshold(String(next));
-                                }}
-                                className="bg-gray-700 hover:bg-gray-600 border border-gray-600 border-l-0 rounded-tr px-1 leading-none text-[9px] text-gray-300 h-[11px] flex items-center"
-                                title={trivialThresholdMode === 'percent' ? 'Increase by 0.01%' : 'Increase by 1 pixel'}
-                              >▲</button>
-                              <button
-                                onClick={() => {
-                                  const step = trivialThresholdMode === 'percent' ? 0.01 : 1;
-                                  const min = trivialThresholdMode === 'percent' ? 0.01 : 1;
-                                  const next = Math.max(min, trivialThresholdMode === 'percent'
-                                    ? Math.round((trivialThreshold - step) * 100) / 100
-                                    : trivialThreshold - step);
-                                  setTrivialThreshold(next);
-                                  setDisplayTrivialThreshold(String(next));
-                                }}
-                                className="bg-gray-700 hover:bg-gray-600 border border-gray-600 border-l-0 border-t-0 rounded-br px-1 leading-none text-[9px] text-gray-300 h-[11px] flex items-center"
-                                title={trivialThresholdMode === 'percent' ? 'Decrease by 0.01%' : 'Decrease by 1 pixel'}
-                              >▼</button>
-                            </div>
-                          </div>
-                          <select
-                            value={trivialThresholdMode}
-                            onChange={(e) => {
-                              const newMode = e.target.value as 'percent' | 'pixels';
-                              setTrivialThresholdMode(newMode);
-                              if (newMode === 'percent') {
-                                setTrivialThreshold(0.1);
-                                setDisplayTrivialThreshold('0.1');
-                              } else {
-                                setTrivialThreshold(1);
-                                setDisplayTrivialThreshold('1');
-                              }
-                            }}
-                            className="bg-gray-800 border border-gray-600 rounded px-1 py-0.5 text-xs text-gray-400"
-                            title="Choose threshold unit"
-                          >
-                            <option value="percent">%</option>
-                            <option value="pixels">px</option>
-                          </select>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Suggest Colors moved below Palette Preview */}
                   </div>
                 )}
               </div>
-
-              {/* Suggest Colors — always visible for custom palette mode */}
-              {paletteMode === 'custom' && (
-                <div className="space-y-2 border-t border-gray-700 pt-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      className="text-xs font-semibold text-gray-400 uppercase whitespace-nowrap cursor-help"
-                      title="Analyzes the image to find dominant colors missing from your palette"
-                    >Suggest Colors</label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min="1"
-                        max="32"
-                        value={suggestCount}
-                        onChange={(e) => setSuggestCount(Math.max(1, Math.min(32, Number(e.target.value))))}
-                        className="w-12 bg-gray-800 border border-gray-600 rounded px-1 py-0.5 text-xs text-center"
-                        title="Number of colors to suggest"
-                      />
-                      <button
-                        onClick={handleSuggestColors}
-                        disabled={isSuggesting}
-                        className="px-3 py-1 bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-xs rounded transition-colors"
-                      >
-                        {isSuggesting ? '...' : 'Go'}
-                      </button>
-                    </div>
-                  </div>
-                  <label className="flex items-center space-x-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={preferDistinctColors}
-                      onChange={(e) => setPreferDistinctColors(e.target.checked)}
-                      className="rounded border-gray-600 bg-gray-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-gray-800"
-                      title="Prioritize colors that are distinct from each other"
-                    />
-                    <span className="text-xs text-gray-400">Prefer distinct color suggestions</span>
-                  </label>
-
-                  {suggestedColors.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap gap-1 bg-gray-900 p-2 rounded border border-gray-700">
-                        {suggestedColors.map((color, idx) => (
-                          <div
-                            key={idx}
-                            className="w-8 h-8 rounded border border-gray-500 cursor-pointer hover:border-white"
-                            style={{ backgroundColor: color }}
-                            title={`${color} - Click to copy`}
-                            onClick={() => { navigator.clipboard.writeText(color); }}
-                          />
-                        ))}
-                      </div>
-                      <button
-                        onClick={handleAddSuggestedToCustom}
-                        className="w-full px-2 py-1 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded transition-colors"
-                      >
-                        Add to Custom Palette
-                      </button>
-                    </div>
-                  )}
-
-                </div>
               )}
 
-              {/* K-Means Clustering — only shown when No Coloring selected */}
-              {paletteMode === 'none' && (
+              {(paletteMode === 'preset' || paletteMode === 'custom') && (
                 <div className="space-y-2 border-t border-gray-700 pt-2">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-gray-400 uppercase cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={useKmeans}
-                      onChange={(e) => setUseKmeans(e.target.checked)}
+                  <div className="text-xs font-semibold text-gray-400 uppercase">Clean up</div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={handlePruneColors}
+                      disabled={activeColorCount.active === 0 || activeColorCount.active === activeColorCount.total}
+                      className="flex-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed text-red-300 text-xs font-medium rounded transition-colors"
+                      title="Remove colors the preview doesn't use"
+                    >
+                      Prune unused
+                    </button>
+                    {paletteMode === 'custom' && (
+                      <button
+                        onClick={() => setIsGroupNoiseOpen(true)}
+                        className="flex-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-yellow-300 text-xs font-medium rounded transition-colors"
+                        title="Merge colors that are too similar (triggers Group Noise on GeoPixels)"
+                      >
+                        Group Noise
+                      </button>
+                    )}
+                  </div>
+                <div className="flex items-center gap-2">
+                  <label className="flex items-center space-x-2 cursor-pointer flex-shrink-0">
+                    <input 
+                      type="checkbox" 
+                      checked={filterTrivialColors}
+                      onChange={(e) => setFilterTrivialColors(e.target.checked)}
+                      className="rounded border-gray-600 bg-gray-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-gray-800"
+                      title={trivialThresholdMode === 'percent'
+                        ? `Ignore colors below ${trivialThreshold}% usage during processing`
+                        : `Ignore colors with fewer than ${trivialThreshold} pixels during processing`}
                     />
-                    <span>K-Means Color Reduction</span>
+                    <span className="text-xs text-gray-400">Filter trivial colors</span>
                   </label>
-                  {useKmeans && (
-                    <div className="pl-5 space-y-1">
-                      <label className="text-xs text-gray-500">Number of Colors</label>
-                      <input
-                        type="number"
-                        min="2"
-                        max="256"
-                        value={kmeansColors}
-                        onChange={(e) => setKmeansColors(Number(e.target.value))}
-                        className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm"
-                      />
-                      <p className="text-xs text-gray-500">Reduces image to N dominant colors before applying palette/dithering.</p>
-                      {generatedPalette.length > 0 && (
-                        <button
-                          onClick={handleSendKmeansToCustom}
-                          className="w-full mt-2 px-3 py-1.5 bg-teal-700 hover:bg-teal-600 text-white text-xs font-medium rounded transition-colors"
-                        >
-                          Send Colors to Custom Palette
-                        </button>
-                      )}
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="text-xs text-gray-500">&lt;</span>
+                  <div className="flex items-center">
+                    <input
+                      type="text"
+                      value={displayTrivialThreshold}
+                      onChange={(e) => {
+                        setDisplayTrivialThreshold(e.target.value);
+                        const val = parseFloat(e.target.value);
+                        if (trivialThresholdMode === 'percent') {
+                          if (!isNaN(val) && val > 0 && val <= 100) {
+                            setTrivialThreshold(val);
+                          }
+                        } else {
+                          if (!isNaN(val) && val > 0 && Number.isFinite(val)) {
+                            setTrivialThreshold(val);
+                          }
+                        }
+                      }}
+                      onBlur={() => {
+                        const val = parseFloat(displayTrivialThreshold);
+                        if (trivialThresholdMode === 'percent') {
+                          if (isNaN(val) || val <= 0) {
+                            setTrivialThreshold(0.1);
+                            setDisplayTrivialThreshold('0.1');
+                          } else {
+                            setDisplayTrivialThreshold(String(val));
+                          }
+                        } else {
+                          if (isNaN(val) || val <= 0) {
+                            setTrivialThreshold(1);
+                            setDisplayTrivialThreshold('1');
+                          } else {
+                            const rounded = Math.round(val);
+                            setTrivialThreshold(rounded);
+                            setDisplayTrivialThreshold(String(rounded));
+                          }
+                        }
+                      }}
+                      className="w-14 bg-gray-800 border border-gray-600 rounded-l px-1.5 py-0.5 text-xs text-center font-mono"
+                      title={trivialThresholdMode === 'percent'
+                        ? 'Threshold percentage for trivial color filtering'
+                        : 'Minimum pixel count for a color to be kept'}
+                    />
+                    <div className="flex flex-col">
+                      <button
+                        onClick={() => {
+                          const step = trivialThresholdMode === 'percent' ? 0.01 : 1;
+                          const max = trivialThresholdMode === 'percent' ? 100 : 999999;
+                          const next = Math.min(max, trivialThresholdMode === 'percent'
+                            ? Math.round((trivialThreshold + step) * 100) / 100
+                            : trivialThreshold + step);
+                          setTrivialThreshold(next);
+                          setDisplayTrivialThreshold(String(next));
+                        }}
+                        className="bg-gray-700 hover:bg-gray-600 border border-gray-600 border-l-0 rounded-tr px-1 leading-none text-[9px] text-gray-300 h-[11px] flex items-center"
+                        title={trivialThresholdMode === 'percent' ? 'Increase by 0.01%' : 'Increase by 1 pixel'}
+                      >▲</button>
+                      <button
+                        onClick={() => {
+                          const step = trivialThresholdMode === 'percent' ? 0.01 : 1;
+                          const min = trivialThresholdMode === 'percent' ? 0.01 : 1;
+                          const next = Math.max(min, trivialThresholdMode === 'percent'
+                            ? Math.round((trivialThreshold - step) * 100) / 100
+                            : trivialThreshold - step);
+                          setTrivialThreshold(next);
+                          setDisplayTrivialThreshold(String(next));
+                        }}
+                        className="bg-gray-700 hover:bg-gray-600 border border-gray-600 border-l-0 border-t-0 rounded-br px-1 leading-none text-[9px] text-gray-300 h-[11px] flex items-center"
+                        title={trivialThresholdMode === 'percent' ? 'Decrease by 0.01%' : 'Decrease by 1 pixel'}
+                      >▼</button>
                     </div>
-                  )}
+                  </div>
+                  <select
+                    value={trivialThresholdMode}
+                    onChange={(e) => {
+                      const newMode = e.target.value as 'percent' | 'pixels';
+                      setTrivialThresholdMode(newMode);
+                      if (newMode === 'percent') {
+                        setTrivialThreshold(0.1);
+                        setDisplayTrivialThreshold('0.1');
+                      } else {
+                        setTrivialThreshold(1);
+                        setDisplayTrivialThreshold('1');
+                      }
+                    }}
+                    className="bg-gray-800 border border-gray-600 rounded px-1 py-0.5 text-xs text-gray-400"
+                    title="Choose threshold unit"
+                  >
+                    <option value="percent">%</option>
+                    <option value="pixels">px</option>
+                  </select>
+                </div>
                 </div>
               )}
 
               {/* Color Sampling Mask */}
-              {(paletteMode === 'none' || paletteMode === 'custom') && (
+              {(paletteMode === 'auto' || paletteMode === 'custom') && (
                 <div className="space-y-2 border-t border-gray-700 pt-2">
                   <label className="flex items-center gap-2 text-xs font-semibold text-gray-400 uppercase cursor-pointer">
                     <input
@@ -1842,7 +1753,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                       checked={samplingMaskEnabled}
                       onChange={(e) => setSamplingMaskEnabled(e.target.checked)}
                     />
-                    <span>Apply Sampling Mask</span>
+                    <span>Sampling Mask</span>
                   </label>
                   {samplingMaskEnabled && (
                     <div className="pl-5 space-y-2">
@@ -1858,9 +1769,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         </div>
                       )}
                       <p className="text-xs text-gray-500">
-                        {paletteMode === 'none'
-                          ? 'K-Means will only sample colors from the masked region.'
-                          : 'Color suggestions will only sample from the masked region.'}
+                        {paletteMode === 'auto' ? 'Auto' : 'Find missing colors'} only looks at the masked area.
                       </p>
                     </div>
                   )}
@@ -2359,10 +2268,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
           isOpen={isGroupNoiseOpen}
           onClose={() => setIsGroupNoiseOpen(false)}
           palette={getPalette()}
-          onApply={(reduced) => {
-            setCustomPaletteInput(reduced.join(', '));
-            if (paletteMode !== 'custom') setPaletteMode('custom');
-          }}
+          onApply={switchToCustom}
         />
 
         {/* Sampling Mask Modal */}

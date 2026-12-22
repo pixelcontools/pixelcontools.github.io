@@ -28,6 +28,8 @@ const centreOffset = (before: number, after: number): number => Math.trunc((befo
 const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ onClose, layer }) => {
   const updateLayer = useCompositorStore((s) => s.updateLayer);
   const setLayerPreview = useCompositorStore((s) => s.setLayerPreview);
+  const layerCount = useCompositorStore((s) => s.project.layers.length);
+  const cropCanvasToLayers = useCompositorStore((s) => s.cropCanvasToLayers);
   const isPortrait = usePortraitMode();
 
   const [rotation, setRotation] = useState<number>(0);
@@ -104,6 +106,11 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ onClose, layer }) => 
         x: layer.x + centreOffset(layer.width, width),
         y: layer.y + centreOffset(layer.height, height),
       });
+      // Like the other Modify tools: refit the canvas when this is the only layer
+      if (layerCount === 1) {
+        cropCanvasToLayers();
+        setTimeout(() => window.fitCanvasToScreen?.(), 50);
+      }
       onClose();
     } catch (err) {
       console.error('Failed to apply flip/rotate:', err);
