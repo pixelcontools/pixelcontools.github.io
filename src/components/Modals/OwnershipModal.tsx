@@ -15,10 +15,13 @@ import {
 import {
   ImageColors,
   OwnershipPlayer,
+  PixelSet,
   computeOwnership,
   downloadPart,
   drawPixels,
+  isColorIn,
   partFileName,
+  pixelsIn,
   readImageColors,
   toHex,
 } from '../../utils/ownership';
@@ -38,6 +41,7 @@ const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 40;
 const PREVIEW_PADDING = 20;
 const LIST_STEP = 50;
+const PIXEL_SETS: [PixelSet, string][] = [['total', 'Total'], ['unique', 'Unique'], ['shared', 'Shared']];
 /** More colors than this means the image was probably never pixelated */
 const MANY_COLORS = 5000;
 
@@ -76,11 +80,9 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
   const [selected, setSelected] = useState<UserRef[]>(loadOwnershipUsers);
   const [results, setResults] = useState<ReadonlyMap<number, UserColors>>(new Map());
   const requested = useRef(new Set<number>());
-  const [choices, setChoices] = useState<ReadonlyMap<number, number>>(new Map());
-  const [splitShared, setSplitShared] = useState(true);
+  const [chosenSet, setChosenSet] = useState<PixelSet>('total');
   const [hovered, setHovered] = useState<Highlight | null>(null);
   const [locked, setLocked] = useState<Highlight | null>(null);
-  const [sharedShown, setSharedShown] = useState(LIST_STEP);
   const [missingShown, setMissingShown] = useState(LIST_STEP);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -138,7 +140,9 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
   });
   const isFetching = selected.some(user => !results.has(user.id));
 
-  const ownership = useMemo(() => (image ? computeOwnership(image, group, choices) : null), [image, group, choices]);
+  const ownership = useMemo(() => (image ? computeOwnership(image, group) : null), [image, group]);
+  // Alone, a player shares nothing
+  const pixelSet = group.length > 1 ? chosenSet : 'total';
 
   // ─── Preview ────────────────────────────────────────────────────────────
 
@@ -149,11 +153,7 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
   const zoomAnchor = useRef<{ imageX: number; imageY: number; x: number; y: number } | null>(null);
   const highlight = hovered ?? locked;
 
-  const partFilter = useCallback((playerIndex: number) => (color: number) => {
-    if (!ownership) return false;
-    return splitShared ? ownership.assigned[color] === playerIndex : ownership.players[playerIndex].owns[color] === 1;
-  }, [ownership, splitShared]);
-  const isMissing = useCallback((color: number) => ownership?.assigned[color] === -1, [ownership]);
+  const isMissing = useCallback((color: number) => ownership?.ownerCount[color] === 0, [ownership]);
 
   useEffect(() => {
     if (!image || !ownership || !canvasRef.current) return;
@@ -162,10 +162,10 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
     if (highlight?.kind === 'color') isShown = color => color === highlight.color;
     if (highlight?.kind === 'player') {
       const player = ownership.players.find(({ id }) => id === highlight.id);
-      if (player) isShown = color => player.owns[color] === 1;
+      if (player) isShown = color => isColorIn(ownership, player, pixelSet, color);
     }
     drawPixels(canvasRef.current, image, isShown, 'black');
-  }, [image, ownership, highlight, isMissing]);
+  }, [image, ownership, highlight, pixelSet, isMissing]);
 
   const fitToScreen = useCallback(() => {
     const container = containerRef.current;
@@ -248,16 +248,20 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
 
   const parts = useMemo(() => {
     if (!ownership) return [];
-    const files = ownership.players.flatMap((player, index) => (
-      (splitShared ? player.partPixels : player.ownedPixels) > 0
-        ? [{ id: player.id as number | null, name: partFileName(projectName, player), isShown: partFilter(index) }]
+    const files = ownership.players.flatMap(player => (
+      pixelsIn(player, pixelSet) > 0
+        ? [{
+            id: player.id as number | null,
+            name: partFileName(projectName, player, pixelSet),
+            isShown: (color: number) => isColorIn(ownership, player, pixelSet, color),
+          }]
         : []
     ));
     if (files.length > 0 && ownership.missingPixels > 0) {
       files.push({ id: null, name: partFileName(projectName), isShown: isMissing });
     }
     return files;
-  }, [ownership, splitShared, projectName, partFilter, isMissing]);
+  }, [ownership, pixelSet, projectName, isMissing]);
 
   const exportParts = async (files: typeof parts) => {
     if (!image) return;
@@ -280,7 +284,7 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
   const hasGroup = group.length > 0;
   const highlightedPlayer = highlight?.kind === 'player' && ownership?.players.find(({ id }) => id === highlight.id);
   const caption = highlightedPlayer
-    ? displayName(highlightedPlayer)
+    ? `${displayName(highlightedPlayer)}${pixelSet === 'total' ? '' : ` · ${pixelSet}`}`
     : highlight?.kind === 'missing'
       ? 'Missing'
       : highlight?.kind === 'color' && image
@@ -363,21 +367,16 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
                               </span>
                               <strong>{formatShare(player.ownedPixels, total)}</strong>
                             </span>
-                            <Stat label="Pixels">{player.ownedPixels.toLocaleString()}</Stat>
+                            <Stat label="Total">{player.ownedPixels.toLocaleString()}</Stat>
                             <Stat label="Colors">{player.ownedColors.toLocaleString()} / {image.colors.length.toLocaleString()}</Stat>
                             {group.length > 1 && (
                               <Stat label="Unique" title="Pixels no other ticked player owns">
-                                {player.exclusivePixels.toLocaleString()}
+                                {pixelsIn(player, 'unique').toLocaleString()}
                               </Stat>
                             )}
                             {group.length > 1 && (
                               <Stat label="Shared" title="Pixels at least one other ticked player also owns">
-                                {(player.ownedPixels - player.exclusivePixels).toLocaleString()}
-                              </Stat>
-                            )}
-                            {group.length > 1 && splitShared && (
-                              <Stat label="In their PNG" title="Unique pixels, plus the shared colors given to them">
-                                {player.partPixels.toLocaleString()}
+                                {pixelsIn(player, 'shared').toLocaleString()}
                               </Stat>
                             )}
                           </button>
@@ -396,56 +395,6 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
                     })}
                   </ul>
                 </section>
-
-                {/* Shared colors */}
-                {splitShared && ownership.shared.length > 0 && (
-                  <details className="space-y-2">
-                    <summary className="text-xs font-semibold text-gray-400 uppercase cursor-pointer">
-                      Shared colors ({ownership.shared.length.toLocaleString()})
-                    </summary>
-                    <ul className="space-y-1">
-                      {ownership.shared.slice(0, sharedShown).map(({ color, owners }) => {
-                        const { value, count } = image.colors[color];
-                        return (
-                          <li key={value} className="flex items-center gap-2 text-xs">
-                            <button
-                              type="button"
-                              {...highlightProps({ kind: 'color', color })}
-                              className="flex items-center gap-2 rounded px-1 py-1 font-mono hover:bg-gray-700 aria-pressed:bg-blue-900/50"
-                            >
-                              <Swatch value={value} /> {toHex(value)}
-                            </button>
-                            <span className="text-gray-400">{count.toLocaleString()}</span>
-                            <select
-                              aria-label={`Who places ${toHex(value)}`}
-                              value={ownership.players[ownership.assigned[color]].id}
-                              onChange={e => setChoices(new Map(choices).set(value, Number(e.target.value)))}
-                              className="ml-auto min-w-0 w-28 bg-gray-900 border border-gray-600 rounded px-1 py-1 text-gray-200"
-                            >
-                              {owners.map(index => (
-                                <option key={ownership.players[index].id} value={ownership.players[index].id}>
-                                  {displayName(ownership.players[index])} #{ownership.players[index].id}
-                                </option>
-                              ))}
-                            </select>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                    <div className="flex gap-3 text-xs text-blue-400">
-                      {ownership.shared.length > sharedShown && (
-                        <button type="button" onClick={() => setSharedShown(sharedShown + LIST_STEP)} className="hover:underline">
-                          Show {LIST_STEP} more
-                        </button>
-                      )}
-                      {choices.size > 0 && (
-                        <button type="button" onClick={() => setChoices(new Map())} className="hover:underline">
-                          Reset
-                        </button>
-                      )}
-                    </div>
-                  </details>
-                )}
 
                 {/* Missing colors */}
                 {ownership.missing.length > 0 && (
@@ -485,18 +434,21 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
           {hasGroup && (
             <div className="p-4 border-t border-gray-700 space-y-2 flex-shrink-0">
               {group.length > 1 && (
-                <label
-                  className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer"
-                  title="On: each pixel is in one file. Off: each file has everything that player owns."
-                >
-                  <input
-                    type="checkbox"
-                    checked={splitShared}
-                    onChange={e => setSplitShared(e.target.checked)}
-                    className="w-4 h-4 accent-blue-500"
-                  />
-                  Split shared colors
-                </label>
+                <div className="flex gap-1" role="group" aria-label="Pixels to show and export">
+                  {PIXEL_SETS.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={pixelSet === value}
+                      onClick={() => setChosenSet(value)}
+                      className={`flex-1 px-2 py-1.5 text-xs font-medium rounded transition-colors ${
+                        pixelSet === value ? 'bg-blue-600 text-white' : 'bg-gray-700 hover:bg-gray-600 text-gray-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               )}
               {exportError && <p className="text-xs text-red-300" role="alert">{exportError}</p>}
               <button

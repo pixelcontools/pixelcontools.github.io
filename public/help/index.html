@@ -1108,16 +1108,12 @@
       <ul>
         <li>Search players by name, ID, Discord, X or Reddit and tick them. Pins are shared with My Colors.</li>
         <li><strong>Coverage</strong> shows how much of the image the group can place, and which colors nobody owns.</li>
-        <li><strong>Pixels</strong> and <strong>Colors</strong>: how much of the image a player owns. <strong>Unique</strong>: pixels no other ticked player owns. <strong>Shared</strong>: pixels at least one other ticked player also owns. <strong>In their PNG</strong>: their unique pixels plus the shared colors given to them.</li>
-        <li>Hover a player, or a shared or missing color, to highlight it. Everything else turns black. Click to keep it on.</li>
+        <li><strong>Total</strong>: pixels a player owns. <strong>Unique</strong>: pixels no other ticked player owns. <strong>Shared</strong>: pixels at least one other ticked player also owns. Unique + Shared = Total.</li>
+        <li>Hover a player or a missing color to highlight it. Everything else turns black. Click to keep it on.</li>
       </ul>
 
       <h2>Exporting Parts</h2>
-      <p>Each player gets <code>&lt;project&gt;_&lt;username#userid&gt;_part.png</code>. Pixels nobody owns go into <code>&lt;project&gt;_unowned_part.png</code>. Every file keeps the full image size, so the parts line up.</p>
-      <ul>
-        <li><strong>Split shared colors</strong> (default): a color several players own goes to one of them, keeping the parts even. Change who gets it under <strong>Shared colors</strong>.</li>
-        <li>With it off, each file has everything that player owns, so files can overlap.</li>
-      </ul>
+      <p>Pick <strong>Total</strong>, <strong>Unique</strong> or <strong>Shared</strong>. The preview shows the same pixels. Each player gets <code>&lt;project&gt;_&lt;username#userid&gt;_part.png</code>. Pixels nobody owns go into <code>&lt;project&gt;_unowned_part.png</code>. Every file keeps the full image size, so the parts line up.</p>
 
       <h2>Exact Colors</h2>
       <p>Colors must match exactly. Run photos or images with soft edges through <strong>Pixelator / Resize</strong> first.</p>

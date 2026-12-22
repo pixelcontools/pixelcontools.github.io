@@ -1,6 +1,6 @@
 /**
- * Works out which players can place which pixels of an image, and splits the
- * image into one part per player. Colors are matched exactly, as 0xRRGGBB.
+ * Works out which players can place which pixels of an image, and exports one
+ * PNG per player. Colors are matched exactly, as 0xRRGGBB.
  */
 
 export interface ImageColors {
@@ -29,18 +29,17 @@ export interface PlayerOwnership {
   owns: Uint8Array;
   ownedColors: number;
   ownedPixels: number;
-  /** Pixels nobody else in the group can place */
-  exclusivePixels: number;
-  /** Pixels in this player's part when shared colors are split */
-  partPixels: number;
+  /** Pixels nobody else in the group owns */
+  uniquePixels: number;
 }
+
+/** Which of a player's pixels to show and export; unique + shared = total */
+export type PixelSet = 'total' | 'unique' | 'shared';
 
 export interface Ownership {
   players: PlayerOwnership[];
-  /** Player index each color is assigned to, or -1 if nobody owns it */
-  assigned: Int32Array;
-  /** Colors with several owners, most pixels first */
-  shared: { color: number; owners: number[] }[];
+  /** How many players in the group own each color */
+  ownerCount: Uint32Array;
   /** Colors nobody owns, most pixels first */
   missing: number[];
   missingPixels: number;
@@ -84,64 +83,42 @@ export async function readImageColors(dataUrl: string): Promise<ImageColors> {
   return { width, height, pixels: new Uint32Array(data.buffer), colorIndex, colors, totalPixels, softPixels };
 }
 
-/**
- * @param choices player ID picked by hand for a color value; ignored when that
- *   player is not in the group or does not own the color
- */
-export function computeOwnership(
-  image: ImageColors,
-  group: OwnershipPlayer[],
-  choices: ReadonlyMap<number, number>,
-): Ownership {
+export function computeOwnership(image: ImageColors, group: OwnershipPlayer[]): Ownership {
   const players: PlayerOwnership[] = group.map(({ id, name }) => ({
-    id, name, owns: new Uint8Array(image.colors.length),
-    ownedColors: 0, ownedPixels: 0, exclusivePixels: 0, partPixels: 0,
+    id, name, owns: new Uint8Array(image.colors.length), ownedColors: 0, ownedPixels: 0, uniquePixels: 0,
   }));
-  const assigned = new Int32Array(image.colors.length).fill(-1);
-  const shared: Ownership['shared'] = [];
+  const ownerCount = new Uint32Array(image.colors.length);
   const missing: number[] = [];
   let missingPixels = 0;
 
-  const assign = (color: number, player: number) => {
-    assigned[color] = player;
-    players[player].partPixels += image.colors[color].count;
-  };
-
   image.colors.forEach(({ value, count }, color) => {
-    const owners: number[] = [];
-    group.forEach((player, index) => {
-      if (!player.colors.has(value)) return;
-      owners.push(index);
-      players[index].owns[color] = 1;
-      players[index].ownedColors++;
-      players[index].ownedPixels += count;
-    });
+    const owners = players.filter((_, index) => group[index].colors.has(value));
+    ownerCount[color] = owners.length;
+    for (const player of owners) {
+      player.owns[color] = 1;
+      player.ownedColors++;
+      player.ownedPixels += count;
+      if (owners.length === 1) player.uniquePixels += count;
+    }
     if (owners.length === 0) {
       missing.push(color);
       missingPixels += count;
-    } else if (owners.length === 1) {
-      players[owners[0]].exclusivePixels += count;
-      assign(color, owners[0]);
-    } else {
-      shared.push({ color, owners });
     }
   });
+  missing.sort((a, b) => image.colors[b].count - image.colors[a].count);
+  return { players, ownerCount, missing, missingPixels };
+}
 
-  const byPixels = (a: number, b: number) => image.colors[b].count - image.colors[a].count;
-  shared.sort((a, b) => byPixels(a.color, b.color));
-  missing.sort(byPixels);
+export function pixelsIn(player: PlayerOwnership, set: PixelSet): number {
+  if (set === 'unique') return player.uniquePixels;
+  if (set === 'shared') return player.ownedPixels - player.uniquePixels;
+  return player.ownedPixels;
+}
 
-  // Colors picked by hand first, then each remaining one to whoever has the fewest pixels so far
-  const open = shared.filter(({ color, owners }) => {
-    const chosen = owners.find(index => players[index].id === choices.get(image.colors[color].value));
-    if (chosen === undefined) return true;
-    assign(color, chosen);
-    return false;
-  });
-  for (const { color, owners } of open) {
-    assign(color, owners.reduce((best, index) => (players[index].partPixels < players[best].partPixels ? index : best)));
-  }
-  return { players, assigned, shared, missing, missingPixels };
+/** Whether a color belongs to the given set of the player's pixels */
+export function isColorIn({ ownerCount }: Ownership, player: PlayerOwnership, set: PixelSet, color: number): boolean {
+  if (player.owns[color] === 0) return false;
+  return set === 'total' || (ownerCount[color] === 1) === (set === 'unique');
 }
 
 /**
@@ -174,10 +151,14 @@ const fileSafe = (text: string) =>
   // eslint-disable-next-line no-control-regex
   text.replace(/[<>:"/\\|?*\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '-').trim().slice(0, 80);
 
-/** "<project>_<username#userid>_part.png", or "<project>_unowned_part.png" without a player */
-export function partFileName(projectName: string, player?: { id: number; name: string }): string {
+/**
+ * "<project>_<username#userid>_part.png", with "_unique" or "_shared" before "_part"
+ * for those sets, or "<project>_unowned_part.png" without a player
+ */
+export function partFileName(projectName: string, player?: { id: number; name: string }, set: PixelSet = 'total'): string {
   const project = fileSafe(projectName) || 'untitled';
-  return `${project}_${player ? `${fileSafe(player.name)}#${player.id}` : 'unowned'}_part.png`;
+  const owner = player ? `${fileSafe(player.name)}#${player.id}` : 'unowned';
+  return `${project}_${owner}${set === 'total' ? '' : `_${set}`}_part.png`;
 }
 
 export async function downloadPart(
