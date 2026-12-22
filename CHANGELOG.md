@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **My Colors player search**: find GeoPixels players by name, ID, Discord, X or Reddit (fuzzy), pin the ones you use often, and tick several to combine the colors any or all of them own. The player list comes from the stats site; colors are still fetched live.
 - Configurable export border width (1–100px) with slider and number input in Canvas Settings. Previously hardcoded to 1px.
 
 ### Improved
