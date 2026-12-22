@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Ownership** (Modify menu): tick GeoPixels players to see which pixels of a layer each can place, what the group is missing, and what only one of them can cover. Hover a player to highlight their pixels. Exports one PNG per player, with shared colors split evenly (adjustable by hand) or everything each player owns.
 - **My Colors player search**: find GeoPixels players by name, ID, Discord, X or Reddit (fuzzy), pin the ones you use often, and tick several to combine the colors any or all of them own. The player list comes from the stats site; colors are still fetched live.
 - Configurable export border width (1–100px) with slider and number input in Canvas Settings. Previously hardcoded to 1px.
 

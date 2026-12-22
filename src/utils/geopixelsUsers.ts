@@ -1,5 +1,5 @@
 /**
- * GeoPixels player lookup for the "My Colors" dialog.
+ * GeoPixels player lookup for the My Colors and Ownership dialogs.
  *
  * The searchable player list is the file behind the Users tab of
  * https://pixelcontools.github.io/stats/ (built by scripts/global_data.py in the
@@ -11,6 +11,7 @@ const USER_DIRECTORY_URL = 'https://pixelcontools.github.io/stats/user_directory
 const GEOPIXELS_PROFILE_URL = 'https://geopixels.net/GetUserProfile';
 const PINNED_KEY = 'geopixels_pinned_users';
 const SELECTED_KEY = 'geopixels_selected_users';
+const OWNERSHIP_KEY = 'geopixels_ownership_users';
 /** Written by the earlier, single-ID version of the dialog */
 const LAST_USER_ID_KEY = 'geopixels_last_user_id';
 const MAX_PARALLEL_FETCHES = 4;
@@ -48,6 +49,8 @@ export interface UserProfile {
 export type UserColors =
   | { user: UserRef; profile: UserProfile; colors: string[] }
   | { user: UserRef; error: string };
+
+export const displayName = (user: UserRef) => user.name.trim() || '(no name)';
 
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
@@ -170,6 +173,9 @@ function writeUsers(key: string, users: UserRef[]): void {
 export const loadPinnedUsers = (): UserRef[] => readUsers(PINNED_KEY) ?? [];
 export const savePinnedUsers = (users: UserRef[]) => writeUsers(PINNED_KEY, users);
 export const saveSelectedUsers = (users: UserRef[]) => writeUsers(SELECTED_KEY, users);
+
+export const loadOwnershipUsers = (): UserRef[] => readUsers(OWNERSHIP_KEY) ?? [];
+export const saveOwnershipUsers = (users: UserRef[]) => writeUsers(OWNERSHIP_KEY, users);
 
 /** The last ticked players, or the last ID typed into the earlier version of the dialog */
 export function loadSelectedUsers(): UserRef[] {

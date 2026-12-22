@@ -8,6 +8,7 @@ import TransparencyMaskModal from '../Modals/TransparencyMaskModal';
 import BgRemovalModal from '../Modals/BgRemovalModal';
 import PixelatorModal from '../Modals/PixelatorModal';
 import CropModal from '../Modals/CropModal';
+import OwnershipModal from '../Modals/OwnershipModal';
 import { useState } from 'react';
 
 /**
@@ -26,6 +27,7 @@ function PropertyPanel() {
   const [pixelatorLayerId, setPixelatorLayerId] = useState<string | null>(null);
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
   const [isBgRemovalModalOpen, setIsBgRemovalModalOpen] = useState(false);
+  const [isOwnershipModalOpen, setIsOwnershipModalOpen] = useState(false);
 
   return (
     <div className="h-full flex flex-col bg-canvas-bg overflow-hidden" data-region="property-panel">
@@ -129,6 +131,20 @@ function PropertyPanel() {
                     </svg>
                     <span>BG Removal</span>
                   </button>
+                  <button
+                    id="btn-open-ownership-modal"
+                    onClick={() => setIsOwnershipModalOpen(true)}
+                    className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
+                    aria-label="Open ownership"
+                  >
+                    <svg className="w-4 h-4 flex-shrink-0 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="9" cy="8" r="3.5" />
+                      <path d="M2.5 20a6.5 6.5 0 0113 0" />
+                      <path d="M16 4.8a3.5 3.5 0 010 6.4" />
+                      <path d="M18.5 14.2A6.5 6.5 0 0121.5 20" />
+                    </svg>
+                    <span>Ownership</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -154,6 +170,13 @@ function PropertyPanel() {
               <CropModal
                 isOpen={isCropModalOpen}
                 onClose={() => setIsCropModalOpen(false)}
+                layer={selectedLayers[0]}
+              />
+            )}
+
+            {selectedLayerIds.length === 1 && selectedLayers.length > 0 && isOwnershipModalOpen && (
+              <OwnershipModal
+                onClose={() => setIsOwnershipModalOpen(false)}
                 layer={selectedLayers[0]}
               />
             )}

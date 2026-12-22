@@ -425,6 +425,7 @@
             <a href="#" data-section="tools-pixelator">Pixelator / Resize</a>
             <a href="#" data-section="tools-crop">Crop</a>
             <a href="#" data-section="tools-bg-removal">Background Removal</a>
+            <a href="#" data-section="tools-ownership">Ownership</a>
             <a href="#" data-section="tools-transparency">Transparency Mask</a>
           </div>
         </details>
@@ -1096,6 +1097,30 @@
         <li>Canvas shows a checkerboard to visualize transparency.</li>
         <li>Each mode has its own local undo/redo.</li>
       </ul>
+    </section>
+
+    <!-- OWNERSHIP -->
+    <section class="doc-section" id="s-tools-ownership">
+      <h1 class="page-title">Ownership</h1>
+      <p class="page-subtitle">See which GeoPixels players can place which pixels, and split an image between them. Open via <strong>Property Panel → Modify → Ownership</strong>.</p>
+
+      <h2>Checking a Group</h2>
+      <ul>
+        <li>Search players by name, ID, Discord, X or Reddit and tick them. Pins are shared with My Colors.</li>
+        <li><strong>Coverage</strong> shows how much of the image the group can place, and which colors nobody owns.</li>
+        <li>Each player shows the pixels and colors they own, and the pixels only they can place.</li>
+        <li>Hover a player, or a shared or missing color, to highlight it. Everything else turns black. Click to keep it on.</li>
+      </ul>
+
+      <h2>Exporting Parts</h2>
+      <p>Each player gets <code>&lt;project&gt;_&lt;username#userid&gt;_part.png</code>. Pixels nobody owns go into <code>&lt;project&gt;_unowned_part.png</code>. Every file keeps the full image size, so the parts line up.</p>
+      <ul>
+        <li><strong>Split shared colors</strong> (default): a color several players own goes to one of them, keeping the parts even. Change who gets it under <strong>Shared colors</strong>.</li>
+        <li>With it off, each file has everything that player owns, so files can overlap.</li>
+      </ul>
+
+      <h2>Exact Colors</h2>
+      <p>Colors must match exactly. Run photos or images with soft edges through <strong>Pixelator / Resize</strong> first.</p>
     </section>
 
     <!-- TRANSPARENCY MASK -->
