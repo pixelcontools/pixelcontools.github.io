@@ -370,8 +370,13 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
                                 {player.exclusivePixels.toLocaleString()}
                               </Stat>
                             )}
+                            {group.length > 1 && (
+                              <Stat label="Shared" title="Pixels at least one other ticked player also owns">
+                                {(player.ownedPixels - player.exclusivePixels).toLocaleString()}
+                              </Stat>
+                            )}
                             {group.length > 1 && splitShared && (
-                              <Stat label="Assigned" title="Pixels in their exported PNG">
+                              <Stat label="In their PNG" title="Unique pixels, plus the shared colors given to them">
                                 {player.partPixels.toLocaleString()}
                               </Stat>
                             )}
