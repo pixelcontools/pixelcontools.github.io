@@ -83,7 +83,7 @@ const GeoPixelsPaletteModal: React.FC<GeoPixelsPaletteModalProps> = ({ isOpen, o
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           <GeoPixelsUserPicker
-            label="Find yourself or other players, then tick whose colors to get. Pin 📌 anyone you use often."
+            label="Tick players to get their colors"
             selected={selected}
             onChange={changeSelection}
             onSubmit={fetchColors}

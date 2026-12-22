@@ -56,6 +56,13 @@ const Swatch: React.FC<{ value: number }> = ({ value }) => (
   <span className="w-4 h-4 flex-shrink-0 rounded-sm border border-gray-500" style={{ backgroundColor: toHex(value) }} />
 );
 
+const Stat: React.FC<{ label: string; title?: string; children: React.ReactNode }> = ({ label, title, children }) => (
+  <span className="flex justify-between gap-2 text-xs" title={title}>
+    <span className="text-gray-400">{label}</span>
+    <span className="tabular-nums">{children}</span>
+  </span>
+);
+
 /**
  * Shows which players can place which pixels of a layer, and exports one PNG per
  * player. Render it only while open.
@@ -273,9 +280,9 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
   const hasGroup = group.length > 0;
   const highlightedPlayer = highlight?.kind === 'player' && ownership?.players.find(({ id }) => id === highlight.id);
   const caption = highlightedPlayer
-    ? `Everything ${displayName(highlightedPlayer)} owns`
+    ? displayName(highlightedPlayer)
     : highlight?.kind === 'missing'
-      ? 'Pixels nobody owns'
+      ? 'Missing'
       : highlight?.kind === 'color' && image
         ? toHex(image.colors[highlight.color].value)
         : 'Full image';
@@ -287,11 +294,11 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
         <div className={`${isPortrait ? 'border-t h-[55%]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden`}>
           <div className="flex-1 overflow-y-auto p-4 space-y-5">
             <GeoPixelsUserPicker
-              label="Tick players to see which pixels they can place. Pins are shared with My Colors."
+              label="Tick players to compare"
               selected={selected}
               onChange={changeSelection}
             >
-              {isFetching && <span className="ml-auto text-xs text-gray-400" role="status">Fetching colors…</span>}
+              {isFetching && <span className="ml-auto text-xs text-gray-400" role="status">Loading…</span>}
             </GeoPixelsUserPicker>
 
             {failed.map(({ user, error }) => (
@@ -304,9 +311,9 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
             {image && (image.softPixels > 0 || image.colors.length > MANY_COLORS) && (
               <p className="bg-amber-900/30 border border-amber-700 rounded p-2 text-xs text-amber-200">
                 {image.softPixels > 0
-                  ? `${image.softPixels.toLocaleString()} pixels are partly transparent`
-                  : `This image has ${image.colors.length.toLocaleString()} different colors`}
-                , so many may match nobody. Run the layer through Pixelator / Resize first for exact results.
+                  ? `${image.softPixels.toLocaleString()} soft-edged pixels.`
+                  : `${image.colors.length.toLocaleString()} colors.`}{' '}
+                Use Pixelator first for exact matches.
               </p>
             )}
 
@@ -321,22 +328,18 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
                       style={{ width: `${total ? ((total - ownership.missingPixels) / total) * 100 : 0}%` }}
                     />
                   </div>
-                  <p className="text-sm">
-                    <strong>{formatShare(total - ownership.missingPixels, total)}</strong>{' '}
-                    <span className="text-xs text-gray-400">
-                      {(total - ownership.missingPixels).toLocaleString()} of {total.toLocaleString()} pixels
-                    </span>
-                  </p>
-                  {ownership.missingPixels === 0 ? (
-                    <p className="text-xs text-green-400">This group can place the whole image.</p>
-                  ) : (
+                  <strong className={`block text-sm ${ownership.missingPixels === 0 ? 'text-green-400' : ''}`}>
+                    {formatShare(total - ownership.missingPixels, total)}
+                  </strong>
+                  <Stat label="Pixels">{(total - ownership.missingPixels).toLocaleString()} / {total.toLocaleString()}</Stat>
+                  {ownership.missingPixels > 0 && (
                     <button
                       type="button"
                       {...highlightProps({ kind: 'missing' })}
-                      className="w-full text-left rounded border border-gray-700 px-3 py-2 text-xs text-amber-300 hover:bg-gray-700 aria-pressed:border-blue-500 aria-pressed:bg-blue-900/30"
+                      className="w-full flex justify-between text-left rounded border border-gray-700 px-3 py-2 text-xs text-amber-300 hover:bg-gray-700 aria-pressed:border-blue-500 aria-pressed:bg-blue-900/30"
                     >
-                      {ownership.missingPixels.toLocaleString()} pixels in {ownership.missing.length.toLocaleString()}{' '}
-                      {ownership.missing.length === 1 ? 'color' : 'colors'} nobody owns
+                      <span>Missing</span>
+                      <span className="tabular-nums">{ownership.missingPixels.toLocaleString()}</span>
                     </button>
                   )}
                 </section>
@@ -354,21 +357,23 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
                             {...highlightProps({ kind: 'player', id: player.id })}
                             className="flex-1 min-w-0 text-left rounded border border-gray-700 px-3 py-2 hover:bg-gray-700 aria-pressed:border-blue-500 aria-pressed:bg-blue-900/30"
                           >
-                            <span className="flex justify-between gap-2 text-sm">
+                            <span className="flex justify-between gap-2 mb-1 text-sm">
                               <span className="min-w-0 break-words">
                                 {displayName(player)} <span className="text-gray-500">#{player.id}</span>
                               </span>
                               <strong>{formatShare(player.ownedPixels, total)}</strong>
                             </span>
-                            <span className="block text-xs text-gray-400">
-                              {player.ownedPixels.toLocaleString()} pixels · {player.ownedColors.toLocaleString()} of{' '}
-                              {image.colors.length.toLocaleString()} colors
-                            </span>
+                            <Stat label="Pixels">{player.ownedPixels.toLocaleString()}</Stat>
+                            <Stat label="Colors">{player.ownedColors.toLocaleString()} / {image.colors.length.toLocaleString()}</Stat>
                             {group.length > 1 && (
-                              <span className="block text-xs text-gray-400">
-                                Only they can place {player.exclusivePixels.toLocaleString()}
-                                {splitShared && ` · Their part ${player.partPixels.toLocaleString()}`}
-                              </span>
+                              <Stat label="Unique" title="Pixels no other ticked player owns">
+                                {player.exclusivePixels.toLocaleString()}
+                              </Stat>
+                            )}
+                            {group.length > 1 && splitShared && (
+                              <Stat label="Assigned" title="Pixels in their exported PNG">
+                                {player.partPixels.toLocaleString()}
+                              </Stat>
                             )}
                           </button>
                           <button
@@ -393,9 +398,6 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
                     <summary className="text-xs font-semibold text-gray-400 uppercase cursor-pointer">
                       Shared colors ({ownership.shared.length.toLocaleString()})
                     </summary>
-                    <p className="text-xs text-gray-400">
-                      Each goes to one player, to keep the parts even. Pick someone else to move it.
-                    </p>
                     <ul className="space-y-1">
                       {ownership.shared.slice(0, sharedShown).map(({ color, owners }) => {
                         const { value, count } = image.colors[color];
@@ -433,7 +435,7 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
                       )}
                       {choices.size > 0 && (
                         <button type="button" onClick={() => setChoices(new Map())} className="hover:underline">
-                          Undo my changes
+                          Reset
                         </button>
                       )}
                     </div>
@@ -457,7 +459,7 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
                               className="w-full flex items-center gap-2 rounded px-1 py-1 text-xs hover:bg-gray-700 aria-pressed:bg-blue-900/50"
                             >
                               <Swatch value={value} /> <span className="font-mono">{toHex(value)}</span>
-                              <span className="ml-auto text-gray-400">{count.toLocaleString()} pixels</span>
+                              <span className="ml-auto text-gray-400">{count.toLocaleString()}</span>
                             </button>
                           </li>
                         );
@@ -478,14 +480,17 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
           {hasGroup && (
             <div className="p-4 border-t border-gray-700 space-y-2 flex-shrink-0">
               {group.length > 1 && (
-                <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
+                <label
+                  className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer"
+                  title="On: each pixel is in one file. Off: each file has everything that player owns."
+                >
                   <input
                     type="checkbox"
                     checked={splitShared}
                     onChange={e => setSplitShared(e.target.checked)}
                     className="w-4 h-4 accent-blue-500"
                   />
-                  Split shared colors, so no pixel is in two files
+                  Split shared colors
                 </label>
               )}
               {exportError && <p className="text-xs text-red-300" role="alert">{exportError}</p>}
