@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Draw** (Modify menu): edit one layer's pixels by hand in a full-screen editor. Pencil, eraser, fill, gradient, eyedropper, line, six shapes, and custom brush tips; selections by rectangle, ellipse, lasso or color with adjustable tolerance; move, flip, rotate, cut, copy and paste; and its own layers with opacity, locking and merging. Gradients can be limited to the layer's or your owned palette. Nothing changes in the project until you apply, which is one undo step.
 - **Ownership** (Modify menu): tick GeoPixels players to see which pixels of a layer each can place, what the group is missing, and what only one of them can cover. Hover a player to highlight their pixels. Exports one PNG per player with their total, unique or shared pixels.
 - **My Colors player search**: find GeoPixels players by name, ID, Discord, X or Reddit (fuzzy), pin the ones you use often, and tick several to combine the colors any or all of them own. The player list comes from the stats site; colors are still fetched live.
 - **Flip / Rotate** (Modify menu): turn a layer to any angle by dragging, slider, preset or exact number, and flip it horizontally or vertically. 90° turns and flips are pixel-exact; other angles use Nearest, Bilinear, Bicubic or Lanczos. The canvas preview never touches the project until you apply.

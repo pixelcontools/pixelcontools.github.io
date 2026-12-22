@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import Canvas from './components/Canvas/Canvas';
 import LayerPanel from './components/LayerPanel/LayerPanel';
 import PropertyPanel from './components/PropertyPanel/PropertyPanel';
+import DrawModal from './components/Modals/DrawModal';
 import Toolbar from './components/Toolbar/Toolbar';
 import DebugHistoryModal from './components/DebugMenu/DebugHistoryModal';
 import TextLayerModal from './components/Modals/TextLayerModal';
@@ -23,6 +24,9 @@ import TutorialOverlay, { useTutorialFirstVisit } from './components/Tutorial/Tu
  */
 function App() {
   const project = useCompositorStore((state) => state.project);
+  // Keep the draft mounted when rotation replaces the Properties drawer.
+  const [drawLayerId, setDrawLayerId] = useState<string | null>(null);
+  const drawLayer = drawLayerId && project.layers.find(layer => layer.id === drawLayerId);
   const isDirty = useCompositorStore((state) => state.isDirty);
   
   // Text layer modal state
@@ -331,7 +335,7 @@ function App() {
                     <button onClick={() => setShowPropertiesDrawer(false)} className="text-gray-400 hover:text-white text-lg px-1">✕</button>
                   </div>
                   <div className="flex-1 overflow-hidden">
-                    <PropertyPanel />
+                    <PropertyPanel onDraw={setDrawLayerId} />
                   </div>
                 </div>
               </>
@@ -356,11 +360,15 @@ function App() {
               )}
             </div>
             <div className="w-64 border-l border-border overflow-hidden flex flex-col">
-              <PropertyPanel />
+              <PropertyPanel onDraw={setDrawLayerId} />
             </div>
           </>
         )}
       </div>
+
+      {drawLayer && (
+        <DrawModal isOpen layer={drawLayer} onClose={() => setDrawLayerId(null)} />
+      )}
 
       {/* Debug History Modal (Ctrl+Shift+D) */}
       <DebugHistoryModal

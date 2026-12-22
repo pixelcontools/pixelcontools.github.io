@@ -425,6 +425,7 @@
             <a href="#" data-section="tools-pixelator">Pixelator / Resize</a>
             <a href="#" data-section="tools-crop">Crop</a>
             <a href="#" data-section="tools-flip-rotate">Flip / Rotate</a>
+            <a href="#" data-section="tools-draw">Draw</a>
             <a href="#" data-section="tools-bg-removal">Background Removal</a>
             <a href="#" data-section="tools-ownership">Ownership</a>
             <a href="#" data-section="tools-transparency">Transparency Mask</a>
@@ -1079,6 +1080,44 @@
       <h2>Keeping Pixels Exact</h2>
       <p>90°, 180° and 270° turns and flips move whole pixels, so nothing is lost. At other angles, <strong>Nearest Neighbor</strong> only uses the image's own colors with hard edges; the other filters blend colors for a smoother look.</p>
       <p>If this is the only layer, the canvas refits to it.</p>
+    </section>
+
+    <!-- DRAW -->
+    <section class="doc-section" id="s-tools-draw">
+      <h1 class="page-title">Draw</h1>
+      <p class="page-subtitle">Edit one layer's pixels by hand. Open via <strong>Property Panel → Modify → Draw</strong>.</p>
+      <p>You work on a copy with its own layers and undo. <strong>Apply changes</strong> shows what changed per color, then writes the result back to the layer as one undo step.</p>
+
+      <h2>Tools</h2>
+      <table>
+        <thead><tr><th>Tool</th><th>Key</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Pan</strong></td><td>H</td><td>Also hold Space, or drag with the right mouse button. Scroll or pinch to zoom.</td></tr>
+          <tr><td><strong>Pencil, Eraser</strong></td><td>B, E</td><td>Shift+click draws a straight line from the last point.</td></tr>
+          <tr><td><strong>Fill</strong></td><td>G</td><td>Tolerance also fills similar colors. Turn off Connected to fill them everywhere.</td></tr>
+          <tr><td><strong>Gradient</strong></td><td>D</td><td>From the paint color to the second color. Set Colors to a palette to use only its colors, and Dither to mix them.</td></tr>
+          <tr><td><strong>Eyedropper</strong></td><td>I</td><td>Or hold Alt with Pencil, Fill or Gradient.</td></tr>
+          <tr><td><strong>Line, Shape</strong></td><td>L, U</td><td>Shift keeps lines straight and shapes square. Alt draws from the middle.</td></tr>
+          <tr><td><strong>Select</strong></td><td>M</td><td>Rectangle, ellipse or lasso. Shift adds, Alt subtracts, both intersect. Click to deselect.</td></tr>
+          <tr><td><strong>Select by color</strong></td><td>W</td><td>Uses Tolerance and Connected like Fill.</td></tr>
+          <tr><td><strong>Move</strong></td><td>V</td><td>Moves the selection, or the whole layer. Arrow keys move 1 px, Shift+arrow 10 px.</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Brush Options</h2>
+      <ul>
+        <li><strong>Size and Tip:</strong> 1–64 px, round, square or your own. <strong>[</strong> and <strong>]</strong> change the size.</li>
+        <li><strong>Density:</strong> below 100 leaves an even pattern of gaps, for shading.</li>
+        <li><strong>Pixel perfect:</strong> removes extra corner pixels from 1 px lines.</li>
+        <li><strong>Mirror:</strong> draws the other half for you.</li>
+        <li><strong>Lock transparency:</strong> only recolors pixels that are already there.</li>
+      </ul>
+
+      <h2>Colors</h2>
+      <p>Click a palette color to paint with it. Right-click it to select it everywhere, replace it, or make it the second color. <strong>X</strong> swaps the two colors.</p>
+
+      <h2>Layers</h2>
+      <p>Layers here exist only while Draw is open and are combined when you apply. Double-click a name to rename it, and drag to reorder. Opacity below 100% mixes colors, which can create ones that aren't in your palette.</p>
     </section>
 
     <!-- BACKGROUND REMOVAL -->

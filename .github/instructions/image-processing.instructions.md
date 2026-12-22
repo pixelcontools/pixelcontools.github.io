@@ -1,6 +1,6 @@
 ---
 description: "Use when working on image processing, color manipulation, transparency masking, background removal, pixelation, or PNG export. Covers color preservation pipeline and worker communication."
-applyTo: "src/utils/imageProcessing.ts, src/utils/textRasterizer.ts, src/utils/shapeRasterizer.ts, src/utils/projectSerializer.ts, src/workers/**, src/components/Modals/PixelatorModal.tsx, src/components/Modals/BgRemovalModal.tsx, src/components/Modals/TransparencyMaskModal.tsx"
+applyTo: "src/utils/imageProcessing.ts, src/utils/textRasterizer.ts, src/utils/shapeRasterizer.ts, src/utils/projectSerializer.ts, src/workers/**, src/components/Modals/PixelatorModal.tsx, src/utils/draw*.ts, src/components/Modals/draw*.ts, src/components/Modals/DrawModal.tsx, src/components/Modals/BgRemovalModal.tsx, src/components/Modals/TransparencyMaskModal.tsx"
 ---
 
 # Image Processing Rules
@@ -45,6 +45,13 @@ Runs in a Web Worker for non-blocking processing:
 ## Rotation (`rotatePixels.ts`, `rotate.worker.ts`)
 
 - Don't rotate with `ctx.rotate()` + `drawImage()`: it softens edges even with smoothing off, and `cos(90°)` not being exactly 0 adds a row. `rotateFlipPixels()` maps pixels directly.
+
+## Draw (`drawDoc.ts`, `drawView.ts`, `drawPixels.ts`, `DrawModal.tsx`)
+
+- `drawDoc.ts` is the document: layers, selection, tools and history, with no DOM except `render()`. `drawView.ts` is only the window around it. New tools go in the document first.
+- Every change is `begin()` → draw → `finish()`. `begin()` returns why the layer can't be edited (locked, hidden) or `''`. `revert()` undoes everything since the last `finish()`; live previews call it before each redraw.
+- Write pixels with `put()` (respects selection and lock) or `set()` (does not). Never write to a layer's array directly, or undo and the flattened picture miss it.
+- Pixels are RGBA words and are saved with `encodePngExact()`. Don't pass results through a canvas: that changes translucent colors.
 
 ## Export Pipeline
 
