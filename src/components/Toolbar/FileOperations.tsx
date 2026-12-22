@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
 import useCompositorStore from '../../store/compositorStore';
 import { serializeProject, deserializeProject, exportCanvasToPNG } from '../../utils/projectSerializer';
+import { withoutPreviewLayers } from '../../utils/previewLayers';
 import {
   listSavedProjects, saveProjectLocal, loadProjectLocal, deleteProjectLocal,
   renameProjectLocal, generateThumbnail, formatBytes,
@@ -79,12 +80,8 @@ function FileOperations() {
   const handleExportPNG = async () => {
     setSaveOpen(false);
     try {
-      // Exclude temporary on-canvas preview layers (text/shape/flip-rotate editors)
-      const exportLayers = project.layers.filter(
-        (l) => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__' && l.id !== '__modify_canvas_preview__'
-      );
       const blob = await exportCanvasToPNG(
-        exportLayers, project.canvas.width, project.canvas.height,
+        withoutPreviewLayers(project.layers), project.canvas.width, project.canvas.height,
         exportScale, project.canvas.backgroundColor, project.canvas,
       );
       const url = URL.createObjectURL(blob);
@@ -107,7 +104,7 @@ function FileOperations() {
       const projectJson = serializeProject(project);
       const sizeBytes = new Blob([projectJson]).size;
       const thumbnail = await generateThumbnail(
-        project.layers, project.canvas.width, project.canvas.height,
+        withoutPreviewLayers(project.layers), project.canvas.width, project.canvas.height,
       );
       const entry: SavedProject = {
         id: `proj_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,

@@ -12,11 +12,13 @@ import {
   CanvasConfig,
   ViewportState,
   ProjectMetadata,
+  LayerPreview,
   HistoryState,
   UIState
 } from '../types/compositor.types';
 import { blobToDataUrl, dataUrlToBlob, compositeLayersToBlob } from '../utils/imageProcessing';
 import { rasterizeText } from '../utils/textRasterizer';
+import { withoutPreviewLayers } from '../utils/previewLayers';
 
 // Default project configuration
 const DEFAULT_PROJECT_DATA: ProjectData = {
@@ -81,6 +83,7 @@ const DEFAULT_UI: UIState = {
   dragStartY: 0,
   dragOffsetX: 0,
   dragOffsetY: 0,
+  layerPreview: null,
 };
 
 interface CompositorStore extends AppState {
@@ -121,6 +124,7 @@ interface CompositorStore extends AppState {
   redo: () => void;
 
   // UI operations
+  setLayerPreview: (preview: LayerPreview | null) => void;
   setActiveTool: (tool: 'select' | 'pan' | 'zoom') => void;
   toggleLeftClickPan: () => void;
   setSpaceHeld: (held: boolean) => void;
@@ -651,7 +655,7 @@ const useCompositorStore = create<CompositorStore>()(
       pushHistory: () => {
         set((state) => {
           // Store project WITHOUT viewport - we'll preserve the current viewport during undo
-          const { viewport, ...projectWithoutViewport } = state.project;
+          const { viewport, ...projectWithoutViewport } = { ...state.project, layers: withoutPreviewLayers(state.project.layers) };
           const newPast = [...state.history.past, projectWithoutViewport as ProjectData];
           if (newPast.length > state.history.maxSteps) {
             newPast.shift();
@@ -678,7 +682,7 @@ const useCompositorStore = create<CompositorStore>()(
           if (!previousProject) return state;
 
           // Add current project to future, but strip viewport like we do in pushHistory
-          const { viewport, ...projectWithoutViewport } = state.project;
+          const { viewport, ...projectWithoutViewport } = { ...state.project, layers: withoutPreviewLayers(state.project.layers) };
           const newFuture = [projectWithoutViewport as ProjectData, ...state.history.future];
 
           return {
@@ -704,7 +708,7 @@ const useCompositorStore = create<CompositorStore>()(
           const nextProject = newFuture.shift();
           
           // Add current project to past, but strip viewport like we do in pushHistory
-          const { viewport, ...projectWithoutViewport } = state.project;
+          const { viewport, ...projectWithoutViewport } = { ...state.project, layers: withoutPreviewLayers(state.project.layers) };
           const newPast = [...state.history.past, projectWithoutViewport as ProjectData];
 
           if (!nextProject) return state;
@@ -725,6 +729,10 @@ const useCompositorStore = create<CompositorStore>()(
       },
 
       // UI operations
+      setLayerPreview: (layerPreview) => {
+        set((state) => ({ ui: { ...state.ui, layerPreview } }));
+      },
+
       setActiveTool: (tool: 'select' | 'pan' | 'zoom') => {
         set((state) => ({
           ui: {
@@ -1083,9 +1091,7 @@ const useCompositorStore = create<CompositorStore>()(
         // Filter out preview layers before loading
         const filteredProject = {
           ...projectData,
-          layers: projectData.layers.filter(
-            l => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__' && l.id !== '__modify_canvas_preview__'
-          )
+          layers: withoutPreviewLayers(projectData.layers)
         };
         set({
           project: filteredProject,

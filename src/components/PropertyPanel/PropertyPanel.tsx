@@ -27,7 +27,6 @@ function PropertyPanel() {
   const [isPixelatorModalOpen, setIsPixelatorModalOpen] = useState(false);
   const [pixelatorLayerId, setPixelatorLayerId] = useState<string | null>(null);
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
-  const [isFlipRotateModalOpen, setIsFlipRotateModalOpen] = useState(false);
   const [flipRotateLayerId, setFlipRotateLayerId] = useState<string | null>(null);
   const [isBgRemovalModalOpen, setIsBgRemovalModalOpen] = useState(false);
   const [isOwnershipModalOpen, setIsOwnershipModalOpen] = useState(false);
@@ -108,7 +107,7 @@ function PropertyPanel() {
                   </button>
                   <button
                     id="btn-open-flip-rotate-modal"
-                    onClick={() => { setFlipRotateLayerId(selectedLayers[0].id); setIsFlipRotateModalOpen(true); }}
+                    onClick={() => setFlipRotateLayerId(selectedLayers[0].id)}
                     className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-xs text-gray-300 hover:bg-slate-700/50 hover:text-white rounded transition-colors"
                     aria-label="Open flip / rotate"
                   >
@@ -218,18 +217,10 @@ function PropertyPanel() {
         ) : null;
       })()}
 
-      {/* FlipRotateModal — rendered outside selection guard so its on-canvas
-          preview layer can't yank the modal out from under itself */}
-      {(() => {
-        const flipRotateLayer = flipRotateLayerId ? project.layers.find(l => l.id === flipRotateLayerId) : null;
-        return flipRotateLayer ? (
-          <FlipRotateModal
-            isOpen={isFlipRotateModalOpen}
-            onClose={() => setIsFlipRotateModalOpen(false)}
-            layer={flipRotateLayer}
-          />
-        ) : null;
-      })()}
+      {/* FlipRotateModal — outside the selection guard so clicking the canvas doesn't close it */}
+      {project.layers.filter((l) => l.id === flipRotateLayerId).map((l) => (
+        <FlipRotateModal key={l.id} layer={l} onClose={() => setFlipRotateLayerId(null)} />
+      ))}
     </div>
   );
 }

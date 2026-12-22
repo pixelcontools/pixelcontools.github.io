@@ -1,337 +1,193 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DraggableModal from './DraggableModal';
 import useCompositorStore from '../../store/compositorStore';
+import { usePortraitMode } from '../../hooks/usePortraitMode';
 import { Layer } from '../../types/compositor.types';
 import { rotateAndFlipImage } from '../../utils/imageProcessing';
+import type { ResampleMethod } from '../../utils/rotatePixels';
 
 interface FlipRotateModalProps {
-  isOpen: boolean;
   onClose: () => void;
   layer: Layer;
 }
 
-const CANVAS_PREVIEW_LAYER_ID = '__modify_canvas_preview__';
 const PRESET_ANGLES = [0, 15, 30, 45, 90, 135, 180, 225, 270, 315];
+const RING_RADIUS = 44; // % of the preview
 
-/** Normalise any angle into the [0, 360) range. */
+/** Any angle, wrapped into [0, 360). */
 const normalizeAngle = (v: number): number => ((v % 360) + 360) % 360;
+const formatAngle = (v: number): string => String(Math.round(v * 100) / 100);
 
-const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ isOpen, onClose, layer }) => {
-  const addLayer = useCompositorStore((s) => s.addLayer);
+/**
+ * Where a resized layer goes so it stays centred. Odd differences can't be
+ * centred exactly; truncating makes turning back land on the original spot.
+ */
+const centreOffset = (before: number, after: number): number => Math.trunc((before - after) / 2);
+
+/** Mount only while open. */
+const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ onClose, layer }) => {
   const updateLayer = useCompositorStore((s) => s.updateLayer);
-  const removeLayer = useCompositorStore((s) => s.removeLayer);
+  const setLayerPreview = useCompositorStore((s) => s.setLayerPreview);
+  const isPortrait = usePortraitMode();
 
   const [rotation, setRotation] = useState<number>(0);
+  const [angleText, setAngleText] = useState<string>('0');
   const [flipH, setFlipH] = useState<boolean>(false);
   const [flipV, setFlipV] = useState<boolean>(false);
+  const [resample, setResample] = useState<ResampleMethod>('nearest');
   const [previewOnCanvas, setPreviewOnCanvas] = useState<boolean>(true);
-  const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [isApplying, setIsApplying] = useState<boolean>(false);
 
-  // Baked (rasterised) result of the current transform — used for the on-canvas
-  // preview layer and as a cache. The in-modal preview uses a live CSS transform
-  // for instant feedback, so it does not depend on this.
-  const bakedRef = useRef<{ dataUrl: string; width: number; height: number } | null>(null);
-  const [bakedVersion, setBakedVersion] = useState(0); // bumps when bakedRef updates
-
-  const previewUpdateTimeoutRef = useRef<number | null>(null);
-  const originalVisibilityRef = useRef<boolean>(true);
-  // Geometry of the target layer captured when the modal opens. Visibility is
-  // toggled while previewing, but position/size stay fixed, so we can keep the
-  // artwork centred on its original centre point.
-  const originalGeoRef = useRef<{ x: number; y: number; width: number; height: number; opacity: number }>({
-    x: 0, y: 0, width: 0, height: 0, opacity: 1,
-  });
-
-  // Rotation-by-drag bookkeeping (see handleRotateStart).
   const dragRef = useRef<{ centerX: number; centerY: number; startPointerDeg: number; startRotation: number } | null>(null);
   const [isDraggingRotate, setIsDraggingRotate] = useState(false);
-  const rotationRef = useRef(rotation);
-  useEffect(() => { rotationRef.current = rotation; }, [rotation]);
-
   const overlayRef = useRef<HTMLDivElement | null>(null);
 
   const isIdentity = rotation === 0 && !flipH && !flipV;
+  const options = useMemo(() => ({ degrees: rotation, flipH, flipV, resample }), [rotation, flipH, flipV, resample]);
 
-  // Initialise state each time the modal opens for a layer.
+  const rotateTo = useCallback((angle: number) => {
+    const next = normalizeAngle(angle);
+    setRotation(next);
+    setAngleText(formatAngle(next));
+  }, []);
+
+  // Show the result on the canvas. The preview is drawn in the layer's place
+  // and never touches the project, so saves and undo only see the real layer.
   useEffect(() => {
-    if (!isOpen) return;
-    setRotation(0);
-    setFlipH(false);
-    setFlipV(false);
-    setPreviewOnCanvas(true);
-    bakedRef.current = null;
-    setBakedVersion((v) => v + 1);
-    originalVisibilityRef.current = layer.visible;
-    originalGeoRef.current = {
-      x: layer.x,
-      y: layer.y,
-      width: layer.width,
-      height: layer.height,
-      opacity: layer.opacity ?? 1,
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, layer.id]);
-
-  // Debounced re-rasterisation of the transform whenever inputs change.
-  useEffect(() => {
-    if (!isOpen || !layer.imageData) return;
-
-    let cancelled = false;
-    const t = window.setTimeout(async () => {
-      setIsProcessing(true);
+    if (!previewOnCanvas || isIdentity) {
+      setLayerPreview(null);
+      return;
+    }
+    const abort = new AbortController();
+    const timer = window.setTimeout(async () => {
       try {
-        const result = await rotateAndFlipImage(layer.imageData, rotation, flipH, flipV);
-        if (cancelled) return;
-        bakedRef.current = result;
-        setBakedVersion((v) => v + 1);
+        const { dataUrl, width, height } = await rotateAndFlipImage(layer.imageData, options, abort.signal);
+        if (abort.signal.aborted) return;
+        setLayerPreview({
+          layerId: layer.id,
+          imageData: dataUrl,
+          width,
+          height,
+          dx: centreOffset(layer.width, width),
+          dy: centreOffset(layer.height, height),
+        });
       } catch (err) {
-        console.error('Failed to generate flip/rotate preview:', err);
-      } finally {
-        if (!cancelled) setIsProcessing(false);
+        if (!abort.signal.aborted) console.error('Failed to preview flip/rotate:', err);
       }
     }, 80);
-
     return () => {
-      cancelled = true;
-      window.clearTimeout(t);
+      window.clearTimeout(timer);
+      abort.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, layer.imageData, rotation, flipH, flipV]);
+  }, [previewOnCanvas, isIdentity, options, layer.id, layer.imageData, layer.width, layer.height, setLayerPreview]);
 
-  // Push / pull the on-canvas preview layer whenever the toggle or bake changes.
-  useEffect(() => {
-    if (previewOnCanvas && bakedRef.current) {
-      // Hide the original so the preview isn't drawn twice.
-      const currentLayers = useCompositorStore.getState().project.layers;
-      const currentLayer = currentLayers.find((l) => l.id === layer.id);
-      if (currentLayer && currentLayer.visible) {
-        updateLayer(layer.id, { visible: false });
-      }
-      updateCanvasPreview();
-    } else {
-      removeCanvasPreview();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewOnCanvas, bakedVersion]);
-
-  // Clean up the preview layer (and restore visibility) when the modal closes.
-  useEffect(() => {
-    if (!isOpen) {
-      removeCanvasPreview();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
-
-  const updateCanvasPreview = () => {
-    const baked = bakedRef.current;
-    if (!baked || !previewOnCanvas) return;
-
-    if (previewUpdateTimeoutRef.current !== null) {
-      clearTimeout(previewUpdateTimeoutRef.current);
-    }
-
-    previewUpdateTimeoutRef.current = window.setTimeout(() => {
-      const geo = originalGeoRef.current;
-      const cx = geo.x + geo.width / 2;
-      const cy = geo.y + geo.height / 2;
-      const px = Math.round(cx - baked.width / 2);
-      const py = Math.round(cy - baked.height / 2);
-
-      const latestLayers = useCompositorStore.getState().project.layers;
-      const stillExists = latestLayers.find((l) => l.id === CANVAS_PREVIEW_LAYER_ID);
-
-      if (stillExists) {
-        updateLayer(CANVAS_PREVIEW_LAYER_ID, {
-          imageData: baked.dataUrl,
-          width: baked.width,
-          height: baked.height,
-          x: px,
-          y: py,
-          opacity: geo.opacity,
-        });
-      } else if (previewOnCanvas) {
-        const previewLayer: Layer = {
-          id: CANVAS_PREVIEW_LAYER_ID,
-          name: '🔍 Canvas Preview (Temporary)',
-          imageData: baked.dataUrl,
-          x: px,
-          y: py,
-          zIndex: Date.now() + 1000000,
-          visible: true,
-          locked: true,
-          opacity: geo.opacity,
-          width: baked.width,
-          height: baked.height,
-        };
-        addLayer(previewLayer);
-      }
-    }, 40);
-  };
-
-  const removeCanvasPreview = () => {
-    if (previewUpdateTimeoutRef.current !== null) {
-      clearTimeout(previewUpdateTimeoutRef.current);
-      previewUpdateTimeoutRef.current = null;
-    }
-
-    const currentLayers = useCompositorStore.getState().project.layers;
-    const preview = currentLayers.find((l) => l.id === CANVAS_PREVIEW_LAYER_ID);
-    if (preview) {
-      removeLayer(CANVAS_PREVIEW_LAYER_ID);
-    }
-
-    // Restore original layer visibility if we hid it for previewing.
-    const currentLayer = useCompositorStore
-      .getState()
-      .project.layers.find((l) => l.id === layer.id);
-    if (currentLayer && !currentLayer.visible) {
-      updateLayer(layer.id, { visible: originalVisibilityRef.current });
-    }
-  };
+  useEffect(() => () => setLayerPreview(null), [setLayerPreview]);
 
   const handleReset = () => {
-    setRotation(0);
+    rotateTo(0);
     setFlipH(false);
     setFlipV(false);
   };
 
-  const applyModify = async () => {
-    setIsProcessing(true);
+  const handleApply = async () => {
+    if (isIdentity) {
+      onClose();
+      return;
+    }
+    setIsApplying(true);
     try {
-      const result = await rotateAndFlipImage(layer.imageData, rotation, flipH, flipV);
-      const geo = originalGeoRef.current;
-      const cx = geo.x + geo.width / 2;
-      const cy = geo.y + geo.height / 2;
-      const newX = Math.round(cx - result.width / 2);
-      const newY = Math.round(cy - result.height / 2);
-
-      // Remove preview + restore visibility before writing the real change so
-      // the applied layer keeps its original visibility.
-      removeCanvasPreview();
-
+      const { dataUrl, width, height } = await rotateAndFlipImage(layer.imageData, options);
       updateLayer(layer.id, {
-        imageData: result.dataUrl,
-        width: result.width,
-        height: result.height,
-        x: newX,
-        y: newY,
+        imageData: dataUrl,
+        width,
+        height,
+        x: layer.x + centreOffset(layer.width, width),
+        y: layer.y + centreOffset(layer.height, height),
       });
       onClose();
     } catch (err) {
       console.error('Failed to apply flip/rotate:', err);
       alert('Failed to apply transform. Please try again.');
-    } finally {
-      setIsProcessing(false);
+      setIsApplying(false);
     }
   };
 
   // --- Drag-to-rotate on the preview -----------------------------------------
-  const handleRotateMove = useCallback((e: MouseEvent) => {
-    const d = dragRef.current;
-    if (!d) return;
-    const pointerDeg = (Math.atan2(e.clientY - d.centerY, e.clientX - d.centerX) * 180) / Math.PI;
-    let next = d.startRotation + (pointerDeg - d.startPointerDeg);
-    // Hold Shift to snap to 15° increments.
-    if (e.shiftKey) next = Math.round(next / 15) * 15;
-    setRotation(normalizeAngle(next));
-  }, []);
+  const pointerDeg = (e: React.PointerEvent, centerX: number, centerY: number) =>
+    (Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180) / Math.PI;
 
-  const handleRotateEnd = useCallback(() => {
-    dragRef.current = null;
-    setIsDraggingRotate(false);
-    window.removeEventListener('mousemove', handleRotateMove);
-    window.removeEventListener('mouseup', handleRotateEnd);
-  }, [handleRotateMove]);
-
-  const handleRotateStart = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    const el = overlayRef.current;
-    if (!el) return;
+  const handleRotateStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !overlayRef.current) return;
     e.preventDefault();
-    const rect = el.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = overlayRef.current.getBoundingClientRect();
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
-    const startPointerDeg = (Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180) / Math.PI;
-    dragRef.current = { centerX, centerY, startPointerDeg, startRotation: rotationRef.current };
+    dragRef.current = { centerX, centerY, startPointerDeg: pointerDeg(e, centerX, centerY), startRotation: rotation };
     setIsDraggingRotate(true);
-    window.addEventListener('mousemove', handleRotateMove);
-    window.addEventListener('mouseup', handleRotateEnd);
-  }, [handleRotateMove, handleRotateEnd]);
+  };
 
-  useEffect(() => {
-    return () => {
-      window.removeEventListener('mousemove', handleRotateMove);
-      window.removeEventListener('mouseup', handleRotateEnd);
-    };
-  }, [handleRotateMove, handleRotateEnd]);
+  const handleRotateMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const next = d.startRotation + pointerDeg(e, d.centerX, d.centerY) - d.startPointerDeg;
+    // Whole degrees, or 15° steps with Shift
+    rotateTo(e.shiftKey ? Math.round(next / 15) * 15 : Math.round(next));
+  };
 
-  // Position of the rotation-handle knob on the guide ring (0° = top / 12 o'clock).
+  const handleRotateEnd = () => {
+    dragRef.current = null;
+    setIsDraggingRotate(false);
+  };
+
+  // Rotation knob on the guide ring (0° = top)
   const knobRad = ((rotation - 90) * Math.PI) / 180;
-  const RING = 44; // % radius of the guide ring within the overlay
-  const knobLeft = 50 + RING * Math.cos(knobRad);
-  const knobTop = 50 + RING * Math.sin(knobRad);
-
-  const previewTransform = `rotate(${rotation}deg) scaleX(${flipH ? -1 : 1}) scaleY(${flipV ? -1 : 1})`;
+  const heading = 'text-xs font-semibold text-gray-400 uppercase';
+  const checkboxRow = 'flex items-center gap-2 text-xs text-gray-300 cursor-pointer hover:text-white select-none';
 
   return (
-    <DraggableModal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Flip / Rotate"
-      noPadding={true}
-      modalId="modal-flip-rotate"
-    >
-      <div className="flex text-gray-200 h-full w-full overflow-hidden">
-        {/* Left: Controls */}
-        <div className="w-80 border-r border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800">
+    <DraggableModal isOpen onClose={onClose} title="Flip / Rotate" noPadding={true} modalId="modal-flip-rotate">
+      <div className={`${isPortrait ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
+        {/* Controls */}
+        <div className={`${isPortrait ? 'border-t max-h-[50vh]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
           <div className="overflow-y-auto flex-1 p-4 space-y-4">
-
-            {/* Rotation */}
             <div className="space-y-2">
-              <div className="flex justify-between items-center">
-                <label className="text-xs font-semibold text-gray-400 uppercase">Rotation</label>
-                <span className="text-xs text-gray-500">{Math.round(rotation)}°</span>
-              </div>
-              <input
-                id="flip-rotate-slider"
-                type="range"
-                min="0"
-                max="360"
-                step="1"
-                value={rotation}
-                onChange={(e) => setRotation(normalizeAngle(Number(e.target.value)))}
-                className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-                aria-label="Rotation angle"
-              />
+              <label htmlFor="flip-rotate-degrees" className={heading}>Rotation</label>
               <div className="flex items-center gap-2">
+                <input
+                  id="flip-rotate-slider"
+                  type="range"
+                  min="0"
+                  max="359"
+                  step="1"
+                  value={rotation}
+                  onChange={(e) => rotateTo(Number(e.target.value))}
+                  className="flex-1 min-w-0 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                  aria-label="Rotation angle"
+                />
                 <input
                   id="flip-rotate-degrees"
                   type="number"
-                  step="1"
-                  value={Math.round(rotation)}
+                  step="any"
+                  value={angleText}
                   onChange={(e) => {
-                    const raw = e.target.value;
-                    if (raw === '' || raw === '-') return;
-                    const n = parseFloat(raw);
+                    setAngleText(e.target.value);
+                    const n = parseFloat(e.target.value);
                     if (!Number.isNaN(n)) setRotation(normalizeAngle(n));
                   }}
-                  className="flex-1 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-400"
+                  onBlur={() => setAngleText(formatAngle(rotation))}
+                  className="w-20 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-400"
                   aria-label="Exact rotation in degrees"
                 />
-                <span className="text-xs text-gray-500">deg</span>
+                <span className="text-xs text-gray-500">°</span>
               </div>
-            </div>
-
-            {/* Preset angles */}
-            <div className="space-y-2 border-t border-gray-700 pt-3">
-              <label className="text-xs font-semibold text-gray-400 uppercase">Presets</label>
               <div className="grid grid-cols-5 gap-1">
                 {PRESET_ANGLES.map((a) => (
                   <button
                     key={a}
-                    onClick={() => setRotation(a)}
+                    onClick={() => rotateTo(a)}
                     className={`px-1 py-1 rounded text-[10px] border transition-colors ${
-                      Math.round(rotation) === a
+                      rotation === a
                         ? 'bg-blue-600 border-blue-500 text-white'
                         : 'bg-gray-700 border-gray-600 text-gray-300 hover:bg-gray-600'
                     }`}
@@ -342,149 +198,122 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ isOpen, onClose, laye
               </div>
             </div>
 
-            {/* Flip */}
             <div className="space-y-2 border-t border-gray-700 pt-3">
-              <label className="text-xs font-semibold text-gray-400 uppercase">Flip</label>
-              <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer hover:text-white select-none">
-                <input
-                  id="flip-horizontal"
-                  type="checkbox"
-                  checked={flipH}
-                  onChange={(e) => setFlipH(e.target.checked)}
-                  className="rounded cursor-pointer"
-                />
-                Flip Horizontal
-              </label>
-              <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer hover:text-white select-none">
-                <input
-                  id="flip-vertical"
-                  type="checkbox"
-                  checked={flipV}
-                  onChange={(e) => setFlipV(e.target.checked)}
-                  className="rounded cursor-pointer"
-                />
-                Flip Vertical
-              </label>
+              <div className={heading}>Flip</div>
+              <div className="flex gap-6">
+                <label className={checkboxRow}>
+                  <input id="flip-horizontal" type="checkbox" checked={flipH} onChange={(e) => setFlipH(e.target.checked)} />
+                  Horizontal
+                </label>
+                <label className={checkboxRow}>
+                  <input id="flip-vertical" type="checkbox" checked={flipV} onChange={(e) => setFlipV(e.target.checked)} />
+                  Vertical
+                </label>
+              </div>
             </div>
 
-            {/* Canvas preview toggle */}
             <div className="space-y-2 border-t border-gray-700 pt-3">
-              <label className="flex items-center gap-2 text-xs font-semibold text-gray-400 uppercase cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={previewOnCanvas}
-                  onChange={(e) => setPreviewOnCanvas(e.target.checked)}
-                  className="rounded cursor-pointer"
-                />
-                Preview on Canvas
-              </label>
-            </div>
-
-            {/* Reset */}
-            <div className="border-t border-gray-700 pt-3">
-              <button
-                id="btn-flip-rotate-reset"
-                onClick={handleReset}
-                disabled={isIdentity}
-                className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-semibold rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed uppercase"
+              <label htmlFor="flip-rotate-resample" className={heading}>Resampling</label>
+              <select
+                id="flip-rotate-resample"
+                value={resample}
+                onChange={(e) => setResample(e.target.value as ResampleMethod)}
+                className="w-full px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-400 cursor-pointer"
               >
-                Reset
-              </button>
+                <option value="nearest">Nearest Neighbor (Sharp)</option>
+                <option value="bilinear">Bilinear (Smooth)</option>
+                <option value="bicubic">Bicubic (Smoother)</option>
+                <option value="lanczos">Lanczos (High Quality)</option>
+              </select>
+              <p className="text-[10px] text-gray-500 leading-snug">Only Nearest keeps the original colors. 90° turns and flips are always exact.</p>
+            </div>
+
+            <div className="border-t border-gray-700 pt-3">
+              <label className={checkboxRow}>
+                <input type="checkbox" checked={previewOnCanvas} onChange={(e) => setPreviewOnCanvas(e.target.checked)} />
+                Preview on canvas
+              </label>
             </div>
           </div>
 
-          {/* Apply / Cancel */}
-          <div className="border-t border-gray-700 p-3 space-y-2">
+          <div className="border-t border-gray-700 p-3 flex gap-2">
             <button
-              id="btn-flip-rotate-apply"
-              onClick={applyModify}
-              disabled={isProcessing}
-              className="w-full px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed uppercase"
+              id="btn-flip-rotate-reset"
+              onClick={handleReset}
+              disabled={isIdentity}
+              className="px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 text-xs font-semibold rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {isProcessing ? 'Processing...' : 'Apply'}
+              Reset
             </button>
             <button
               id="btn-flip-rotate-cancel"
               onClick={onClose}
-              className="w-full px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 text-xs font-semibold rounded transition-colors uppercase"
+              className="px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 text-xs font-semibold rounded transition-colors"
             >
               Cancel
+            </button>
+            <button
+              id="btn-flip-rotate-apply"
+              onClick={handleApply}
+              disabled={isApplying}
+              className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isApplying ? 'Applying…' : 'Apply'}
             </button>
           </div>
         </div>
 
-        {/* Right: Preview */}
-        <div className="flex-1 bg-gray-900 relative flex flex-col min-w-0">
-          {/* Preview header */}
-          <div className="h-10 border-b border-gray-700 flex items-center justify-between px-4 bg-gray-800/30 flex-shrink-0">
-            <span className="text-xs font-semibold text-gray-400 uppercase">Preview</span>
-            <label className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer hover:text-gray-200 select-none">
-              <input
-                type="checkbox"
-                checked={previewOnCanvas}
-                onChange={(e) => setPreviewOnCanvas(e.target.checked)}
-                className="rounded bg-gray-700 border-gray-600 text-blue-600 focus:ring-offset-gray-800"
-              />
-              <span>Show on Canvas</span>
-            </label>
+        {/* Preview — the checkerboard shows transparency */}
+        <div
+          className="flex-1 min-w-0 min-h-0 relative overflow-hidden flex items-center justify-center"
+          style={{
+            backgroundColor: '#1a1a24',
+            backgroundImage:
+              'linear-gradient(45deg, #2a2a38 25%, transparent 25%), linear-gradient(-45deg, #2a2a38 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2a2a38 75%), linear-gradient(-45deg, transparent 75%, #2a2a38 75%)',
+            backgroundSize: '16px 16px',
+            backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
+          }}
+        >
+          {/* A live CSS transform, so it follows the pointer instantly */}
+          <div className="absolute inset-0 flex items-center justify-center p-8 pointer-events-none">
+            <img
+              src={layer.imageData}
+              alt="Flip / rotate preview"
+              draggable={false}
+              className="select-none"
+              style={{
+                width: layer.width >= layer.height ? '60%' : 'auto',
+                height: layer.width >= layer.height ? 'auto' : '60%',
+                maxWidth: '60%',
+                maxHeight: '60%',
+                objectFit: 'contain',
+                transform: `rotate(${rotation}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`,
+                imageRendering: resample === 'nearest' ? 'pixelated' : 'auto',
+              }}
+            />
           </div>
 
-          {/* Preview stage — CSS checkerboard indicates transparency */}
           <div
-            className="flex-1 relative overflow-hidden"
-            style={{
-              backgroundColor: '#1a1a24',
-              backgroundImage:
-                'linear-gradient(45deg, #2a2a38 25%, transparent 25%), linear-gradient(-45deg, #2a2a38 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2a2a38 75%), linear-gradient(-45deg, transparent 75%, #2a2a38 75%)',
-              backgroundSize: '16px 16px',
-              backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
-            }}
+            ref={overlayRef}
+            onPointerDown={handleRotateStart}
+            onPointerMove={handleRotateMove}
+            onPointerUp={handleRotateEnd}
+            onPointerCancel={handleRotateEnd}
+            className={`absolute inset-0 touch-none ${isDraggingRotate ? 'cursor-grabbing' : 'cursor-grab'}`}
+            title="Drag to rotate — hold Shift to snap to 15°"
           >
-            {/* Rotating artwork (live CSS transform for instant feedback) */}
-            <div className="absolute inset-0 flex items-center justify-center p-8 pointer-events-none">
-              {layer.imageData ? (
-                <img
-                  src={layer.imageData}
-                  alt="Flip / rotate preview"
-                  draggable={false}
-                  style={{
-                    maxWidth: '68%',
-                    maxHeight: '68%',
-                    transform: previewTransform,
-                    transformOrigin: 'center',
-                    transition: isDraggingRotate ? 'none' : 'transform 0.05s linear',
-                    imageRendering: 'pixelated',
-                    userSelect: 'none',
-                  }}
-                />
-              ) : (
-                <div className="text-gray-600 text-sm italic">No preview available</div>
-              )}
-            </div>
-
-            {/* Drag-to-rotate overlay + guide ring */}
             <div
-              ref={overlayRef}
-              onMouseDown={handleRotateStart}
-              className={`absolute inset-0 ${isDraggingRotate ? 'cursor-grabbing' : 'cursor-grab'}`}
-              title="Drag to rotate — hold Shift to snap to 15°"
-            >
-              {/* Guide ring */}
-              <div
-                className="absolute rounded-full border border-dashed border-cyan-400/30 pointer-events-none"
-                style={{ left: '6%', top: '6%', right: '6%', bottom: '6%' }}
-              />
-              {/* Handle knob */}
-              <div
-                className="absolute w-3.5 h-3.5 rounded-full bg-cyan-300 border border-cyan-700 shadow pointer-events-none"
-                style={{ left: `${knobLeft}%`, top: `${knobTop}%`, transform: 'translate(-50%, -50%)' }}
-              />
-            </div>
-
-            {/* Readout */}
-            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[11px] text-gray-400 bg-gray-900/70 px-2 py-0.5 rounded pointer-events-none select-none">
-              {Math.round(rotation)}°{flipH ? ' · Flip H' : ''}{flipV ? ' · Flip V' : ''} — drag to rotate
-            </div>
+              className="absolute rounded-full border border-dashed border-cyan-400/30 pointer-events-none"
+              style={{ inset: `${50 - RING_RADIUS}%` }}
+            />
+            <div
+              className="absolute w-3.5 h-3.5 rounded-full bg-cyan-300 border border-cyan-700 shadow pointer-events-none"
+              style={{
+                left: `${50 + RING_RADIUS * Math.cos(knobRad)}%`,
+                top: `${50 + RING_RADIUS * Math.sin(knobRad)}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+            />
           </div>
         </div>
       </div>

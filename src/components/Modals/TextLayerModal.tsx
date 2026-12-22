@@ -39,6 +39,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
   const dropdownRef = useRef<HTMLDivElement>(null);
   const previewUpdateTimeoutRef = useRef<number | null>(null);
   const originalVisibilityRef = useRef<boolean>(true);
+  const hidForPreviewRef = useRef<boolean>(false);
   
   // Load existing layer data if editing
   useEffect(() => {
@@ -83,6 +84,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
         const currentLayers = useCompositorStore.getState().project.layers;
         const currentLayer = currentLayers.find(l => l.id === existingLayer.id);
         if (currentLayer && currentLayer.visible) {
+          hidForPreviewRef.current = true;
           updateLayer(existingLayer.id, { visible: false });
         }
       }
@@ -210,7 +212,8 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
             locked: false, // Allow dragging for positioning
             opacity: 0.7,
             width: img.naturalWidth,
-            height: img.naturalHeight
+            height: img.naturalHeight,
+            previewOf: hidForPreviewRef.current ? existingLayer?.id : undefined
           };
           addLayer(previewLayer);
         }
@@ -219,6 +222,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
   };
   
   const removeCanvasPreview = () => {
+    hidForPreviewRef.current = false;
     // Cancel any pending preview update
     if (previewUpdateTimeoutRef.current !== null) {
       clearTimeout(previewUpdateTimeoutRef.current);

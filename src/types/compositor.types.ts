@@ -52,6 +52,8 @@ export interface Layer {
   lineHeight?: number; // Text line height
   letterSpacing?: number; // Text letter spacing
   fontWeight?: 'normal' | 'bold' | 'lighter'; // Text font weight
+
+  previewOf?: string; // Editor preview layers only: the visible layer hidden while this one stands in for it
 }
 
 // Viewport state
@@ -100,6 +102,16 @@ export interface ProjectData {
   metadata: ProjectMetadata;
 }
 
+/** Drawn in place of a layer while an editor is open. Never part of the project. */
+export interface LayerPreview {
+  layerId: string;
+  imageData: string;
+  width: number;
+  height: number;
+  dx: number; // Offset from the layer's own position
+  dy: number;
+}
+
 // Application state
 export interface AppState {
   project: ProjectData;
@@ -133,6 +145,7 @@ export interface UIState {
   dragStartY: number;
   dragOffsetX: number; // Temporary offset during drag - not part of history
   dragOffsetY: number; // Temporary offset during drag - not part of history
+  layerPreview: LayerPreview | null;
 }
 
 // Linked project format (post-MVP)

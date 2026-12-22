@@ -7,13 +7,19 @@
 import { useEffect, useRef } from 'react';
 import useCompositorStore from '../store/compositorStore';
 import { ProjectData } from '../types/compositor.types';
+import { withoutPreviewLayers } from '../utils/previewLayers';
 
 /**
- * Creates a comparison object excluding viewport to avoid tracking nav changes
+ * The part of the project undo cares about: no viewport (navigation), no
+ * timestamp, and no temporary editor previews
  */
-function getProjectWithoutViewport(project: ProjectData): Omit<ProjectData, 'viewport'> {
-  const { viewport, ...rest } = project;
-  return rest;
+function undoableState(project: ProjectData): string {
+  return JSON.stringify({
+    ...project,
+    viewport: undefined,
+    modified: undefined,
+    layers: withoutPreviewLayers(project.layers),
+  });
 }
 
 export function useAutoHistory() {
@@ -29,10 +35,7 @@ export function useAutoHistory() {
       clearTimeout(debounceTimerRef.current);
     }
 
-    // Check if project actually changed (excluding viewport which is just UI navigation state)
-    const projectWithoutViewport = getProjectWithoutViewport(project);
-    const lastProjectWithoutViewport = getProjectWithoutViewport(lastProjectRef.current);
-    const projectChanged = JSON.stringify(projectWithoutViewport) !== JSON.stringify(lastProjectWithoutViewport);
+    const projectChanged = undoableState(project) !== undoableState(lastProjectRef.current);
 
     if (projectChanged) {
       // Skip if history was just manually pushed (e.g., stopDraggingLayer)

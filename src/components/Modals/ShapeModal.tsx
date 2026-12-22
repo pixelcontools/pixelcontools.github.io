@@ -31,6 +31,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
 
   const previewUpdateTimeoutRef = useRef<number | null>(null);
   const originalVisibilityRef = useRef<boolean>(true);
+  const hidForPreviewRef = useRef<boolean>(false);
 
   // Load existing layer data if editing
   useEffect(() => {
@@ -59,6 +60,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
         const currentLayers = useCompositorStore.getState().project.layers;
         const currentLayer = currentLayers.find(l => l.id === existingLayer.id);
         if (currentLayer && currentLayer.visible) {
+          hidForPreviewRef.current = true;
           updateLayer(existingLayer.id, { visible: false });
         }
       }
@@ -155,7 +157,8 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
             locked: false, // Allow dragging
             opacity: 0.7,
             width: img.naturalWidth,
-            height: img.naturalHeight
+            height: img.naturalHeight,
+            previewOf: hidForPreviewRef.current ? existingLayer?.id : undefined
           };
           addLayer(previewLayer);
         }
@@ -164,6 +167,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
   };
 
   const removeCanvasPreview = () => {
+    hidForPreviewRef.current = false;
     if (previewUpdateTimeoutRef.current !== null) {
       clearTimeout(previewUpdateTimeoutRef.current);
       previewUpdateTimeoutRef.current = null;

@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import useCompositorStore from '../../store/compositorStore';
 import GridOverlay from './GridOverlay';
 import DragInfoTooltip from './DragInfoTooltip';
@@ -12,7 +12,17 @@ function CanvasRenderer() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const project = useCompositorStore((state) => state.project);
+  const storedProject = useCompositorStore((state) => state.project);
+  const layerPreview = useCompositorStore((state) => state.ui.layerPreview);
+  // While an editor previews a change, draw the preview in that layer's place
+  const project = useMemo(() => {
+    if (!layerPreview) return storedProject;
+    const { layerId, dx, dy, ...image } = layerPreview;
+    return {
+      ...storedProject,
+      layers: storedProject.layers.map((l) => (l.id === layerId ? { ...l, ...image, x: l.x + dx, y: l.y + dy } : l)),
+    };
+  }, [storedProject, layerPreview]);
   const selectedLayerIds = useCompositorStore((state) => state.selectedLayerIds);
   const showSelectionBorders = useCompositorStore((state) => state.ui.showSelectionBorders);
   const showSelectionTools = useCompositorStore((state) => state.ui.showSelectionTools);
@@ -45,6 +55,7 @@ function CanvasRenderer() {
    * Decode base64 image data and cache it
    */
   useEffect(() => {
+    let stale = false; // a newer image may already be loading for the same layer
     const loadImages = async () => {
       const newImages = new Map<string, HTMLImageElement>();
 
@@ -67,10 +78,11 @@ function CanvasRenderer() {
         }
       }
 
-      setLoadedImages((prev) => new Map([...prev, ...newImages]));
+      if (!stale) setLoadedImages((prev) => new Map([...prev, ...newImages]));
     };
 
     loadImages();
+    return () => { stale = true; };
   }, [project.layers]);
 
   /**

@@ -1,3 +1,6 @@
+import RotateWorker from '../workers/rotate.worker?worker';
+import type { RotatedPixels, RotateFlipOptions } from './rotatePixels';
+
 /**
  * Extracts the opaque color palette (RGB only) from an image.
  * Only includes fully opaque pixels (alpha === 255).
@@ -147,73 +150,46 @@ export const applyTransparencyMask = (
 };
 
 /**
- * Rotates and/or flips an image, returning a new data URI sized to fit the
- * rotated content exactly (bounding box grows for non-90° angles).
- *
- * Transform order matches CSS `rotate(deg) scaleX(-1) scaleY(-1)`: the image is
- * flipped first (in its own space), then rotated. Rendered with
- * `imageSmoothingEnabled = false` to honor the pixel-perfect invariant — pixel
- * art rotates via nearest-neighbor rather than blurring.
- *
- * @param imageData - The base64 data URI of the source image.
- * @param degrees - Clockwise rotation in degrees (any value; wraps naturally).
- * @param flipH - Mirror horizontally.
- * @param flipV - Mirror vertically.
- * @returns Promise resolving to the transformed data URI plus its new dimensions.
+ * Rotate and/or flip a layer image in a background worker. The result is sized
+ * to fit the rotated image. Aborting stops the worker and rejects.
  */
-export const rotateAndFlipImage = (
+export const rotateAndFlipImage = async (
   imageData: string,
-  degrees: number,
-  flipH: boolean,
-  flipV: boolean
+  options: RotateFlipOptions,
+  signal?: AbortSignal
 ): Promise<{ dataUrl: string; width: number; height: number }> => {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
+  const img = new Image();
+  img.src = imageData;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not get canvas context');
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0);
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  signal?.throwIfAborted();
 
-    img.onload = () => {
-      try {
-        const w = img.naturalWidth;
-        const h = img.naturalHeight;
-        const rad = (degrees * Math.PI) / 180;
-        const cos = Math.abs(Math.cos(rad));
-        const sin = Math.abs(Math.sin(rad));
-
-        // New canvas must be large enough to contain the rotated w×h box.
-        const newW = Math.max(1, Math.ceil(w * cos + h * sin));
-        const newH = Math.max(1, Math.ceil(w * sin + h * cos));
-
-        const canvas = document.createElement('canvas');
-        canvas.width = newW;
-        canvas.height = newH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Could not get canvas context'));
-          return;
-        }
-
-        // Pixel-perfect: no interpolation when rotating pixel art.
-        ctx.imageSmoothingEnabled = false;
-
-        // Rotate/flip about the centre so the artwork stays centred in the box.
-        ctx.translate(newW / 2, newH / 2);
-        ctx.rotate(rad);
-        ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
-        ctx.drawImage(img, -w / 2, -h / 2);
-
-        resolve({ dataUrl: canvas.toDataURL('image/png'), width: newW, height: newH });
-      } catch (err) {
-        console.error('rotateAndFlipImage processing error:', err);
-        reject(err);
-      }
-    };
-
-    img.onerror = (err) => {
-      console.error('rotateAndFlipImage load error:', err);
-      reject(new Error('Failed to load image'));
-    };
-
-    img.src = imageData;
-  });
+  const worker = new RotateWorker();
+  try {
+    const { data, width, height } = await new Promise<RotatedPixels>((resolve, reject) => {
+      worker.onmessage = (e) => resolve(e.data);
+      worker.onerror = () => reject(new Error('Rotation failed'));
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      worker.postMessage({ image, options });
+    });
+    canvas.width = width;
+    canvas.height = height;
+    const out = ctx.createImageData(width, height);
+    out.data.set(data);
+    ctx.putImageData(out, 0, 0);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('Could not encode the rotated image');
+    return { dataUrl: await blobToDataUrl(blob), width, height };
+  } finally {
+    worker.terminate();
+  }
 };
 
 /**

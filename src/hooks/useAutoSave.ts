@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import useCompositorStore from '../store/compositorStore';
 import { saveToCache, loadFromCache } from '../utils/autoSave';
+import { withoutPreviewLayers } from '../utils/previewLayers';
 
 const AUTO_SAVE_DELAY = 2000; // 2 seconds debounce
 
@@ -22,9 +23,7 @@ export function useAutoSave() {
           // Filter out preview layers before loading
           const filtered = {
             ...cachedProject,
-            layers: cachedProject.layers.filter(
-              l => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__' && l.id !== '__modify_canvas_preview__'
-            )
+            layers: withoutPreviewLayers(cachedProject.layers)
           };
           loadProject(filtered);
         }
@@ -50,9 +49,7 @@ export function useAutoSave() {
       // Filter out preview layers before saving
       const projectToSave = {
         ...project,
-        layers: project.layers.filter(
-          l => l.id !== '__text_canvas_preview__' && l.id !== '__shape_canvas_preview__' && l.id !== '__modify_canvas_preview__'
-        )
+        layers: withoutPreviewLayers(project.layers)
       };
       // console.log('[AutoSave] Saving project to cache...');
       saveToCache(projectToSave);
