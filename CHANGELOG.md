@@ -13,6 +13,8 @@
 - **Draw: Select colors.** Drag over palette colors to pick several, then replace them, mask them, or copy them to a new layer.
 - **Draw:** right-click erases with the Pencil.
 - **Draw: Skip empty.** With this ticked, the Select tool's lasso, rectangle and ellipse take only pixels painted on the current layer.
+- **Draw: Highlight.** Colors the selected area so it is easier to see, in any color and opacity. It is only a view and never changes the pixels.
+- **Draw: selection menu.** With Select, Select by color or Move, right-click the picture to fill the selection with a color, expand or contract it, or deselect. Dragging with the right button still pans.
 
 ### Changed
 - **Draw** opens with an empty "Edits" layer on top of the original. Fill, Eyedropper, Select by color, Replace, Outline, Copy and Lock transparency follow the visible picture, so they work from that layer.
@@ -21,11 +23,13 @@
 - Pixelator no longer warns about semi-transparent pixels.
 
 ### Improved
+- **Draw:** clicking the picture to close a menu no longer draws or drops the selection.
 - Agent workflow documentation: added pre/post-edit checklist to `copilot-instructions.md`
 - Expanded `applyTo` coverage in instruction files (`projectSerializer.ts`, `PropertyPanel/**`)
 - Corrected store-patterns docs to reflect `useAutoHistory` auto-push behavior
 
 ### Fixed
+- **Draw:** the selection outline follows the pixels while you drag them. It used to stay behind until you let go.
 - **Pixelator:** the Eyedropper and Gradient Picker always take colors from the original image. With "View current pixelation" on, they took them from the pixelated one. Turning it on or off also keeps the line you drew.
 - **Flip / Rotate, Text and Shape on phones:** "Preview on canvas" now shows the canvas inside the dialog, which covers the real one. Text and Shape also show their preview again; it was cut off.
 - **Draw:** the pixel grid now lines up with the pixels at every zoom level. It used to drift away from the top-left corner, most visibly on large images.

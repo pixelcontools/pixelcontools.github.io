@@ -47,6 +47,7 @@ const TOOLS: [Tool, string, string][] = [
   ['gradient', 'Gradient', 'd'], ['picker', 'Eyedropper', 'i'], ['line', 'Line', 'l'], ['shape', 'Shape', 'u'],
   ['select', 'Select', 'm'], ['wand', 'Select by color', 'w'], ['move', 'Move', 'v'],
 ];
+const SELECTING: readonly Tool[] = ['select', 'wand', 'move'];
 
 const ICONS: Record<string, string> = {
   pencil: 'M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1z M14 6l4 4',
@@ -384,6 +385,7 @@ const STYLE = `
 .pe-root .pe-menu button { justify-content: space-between; gap: 18px; height: 28px; border: 0; background: transparent; }
 .pe-root .pe-menu button:is(:hover,:focus-visible):not(:disabled) { background: var(--accent); outline: 0; }
 .pe-root .pe-menu kbd { font: 11px system-ui; opacity: .65; }
+.pe-root .pe-menu .pe-chip { width: 16px; height: 16px; opacity: 1; border: 1px solid var(--soft); border-radius: 3px; }
 .pe-root .pe-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--edge); }
 .pe-root .pe-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .pe-root .pe-overlay path { fill: none; vector-effect: non-scaling-stroke; stroke-width: 1; stroke: #fff; }
@@ -392,7 +394,8 @@ const STYLE = `
 .pe-root .pe-overlay .pe-ants.pe-march { animation: pe-march .6s linear infinite; }
 @keyframes pe-march { to { stroke-dashoffset: 8; } }
 @media (prefers-reduced-motion: reduce) { .pe-root .pe-overlay .pe-ants.pe-march { animation: none; } }
-.pe-root canvas.pe-tint { position: absolute; inset: 0; pointer-events: none; opacity: .45; }
+.pe-root canvas.pe-tint { position: absolute; inset: 0; pointer-events: none; }
+.pe-root .pe-options .pe-tintcolor { width: 24px; min-width: 24px; height: 24px; padding: 0; box-shadow: inset 0 0 0 2px var(--soft); }
 .pe-root .pe-layerbox { flex: none; border-top: 1px solid var(--edge); }
 .pe-root .pe-layerbox > summary { padding: 6px 10px; font-weight: 600; cursor: pointer; user-select: none; }
 .pe-root .pe-layerbox .pe-row { padding: 0 10px 6px; }
@@ -502,6 +505,11 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
       <label data-for="${PAINT} fill gradient" title="Only recolor pixels that are already there"><input type="checkbox" data-set="lockAlpha">Lock transparency</label>
       <span data-for="move">${([['flipH', 'Flip horizontally'], ['flipV', 'Flip vertically'], ['rotateCCW', 'Rotate left'], ['rotateCW', 'Rotate right']])
     .map(([key, label]) => `<button data-turn="${key}" title="${label}" aria-label="${label}">${icon(key)}</button>`).join('')}</span>
+      <span class="pe-tintbox">
+        <label title="Color the selected area"><input type="checkbox" data-set="tint">Highlight</label>
+        <button class="pe-tintcolor" aria-haspopup="dialog" aria-label="Highlight color" title="Highlight color"></button>
+        <input type="range" data-set="tintOpacity" min="10" max="100" aria-label="Highlight opacity" title="Highlight opacity">
+      </span>
     </div>
     <div class="pe-view">
       <div class="pe-sheet">
@@ -590,7 +598,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   const undoBtn = get<HTMLButtonElement>('.pe-undo'), redoBtn = get<HTMLButtonElement>('.pe-redo');
   const save = get<HTMLButtonElement>('.pe-save'), error = get('.pe-error');
   const view = get('.pe-view'), sheet = get('.pe-sheet');
-  const picker = get<HTMLButtonElement>('.pe-picker'), second = get('.pe-second'), search = get<HTMLInputElement>('.pe-search-input');
+  const picker = get<HTMLButtonElement>('.pe-picker'), second = get('.pe-second'), tintColor = get('.pe-tintcolor'), search = get<HTMLInputElement>('.pe-search-input');
   const gridBtn = get('.pe-toggle');
   const original = get<HTMLInputElement>('.pe-original'), edits = get<HTMLInputElement>('.pe-edits'), mask = get<HTMLInputElement>('.pe-mask');
   const tip = get('.pe-tip');
@@ -598,7 +606,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   let held: Tool | null = null; // Space pans and Alt picks while held
   let stroke: null | {
     id: number; key: Tool; color: number; start: Point; last: Point; mode: SelectMode; path: Point[];
-    left: number; top: number; x: number; y: number; shift: boolean; alt: boolean;
+    left: number; top: number; x: number; y: number; shift: boolean; alt: boolean; menu: boolean;
   } = null;
   let panel: HTMLElement | null = null, menu: HTMLElement | null = null, compose: (() => void) | null = null, saving = false;
   let paint = 0, other = rgbaToWord(255, 255, 255); // color words
@@ -657,7 +665,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     menu?.remove();
     menu = null;
   }
-  type MenuItem = null | { text: string; keys?: string; off?: boolean; run: () => void };
+  type MenuItem = null | { text: string; keys?: string; color?: number; off?: boolean; run: () => void };
   function openMenu(items: MenuItem[], x: number, y: number) {
     closeMenu();
     menu = document.createElement('div');
@@ -669,6 +677,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
       btn.setAttribute('role', 'menuitem');
       btn.disabled = Boolean(item.off);
       keys.textContent = item.keys ?? '';
+      if (item.color !== undefined) { keys.className = 'pe-chip'; keys.style.background = wordToCss(item.color); }
       btn.append(item.text, keys);
       btn.onclick = () => { closeMenu(); item.run(); };
       menu.append(btn);
@@ -679,7 +688,11 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     menu.style.top = Math.max(4, Math.min(y - box.top, box.height - menu.offsetHeight - 4)) + 'px';
   }
   host.addEventListener('pointerdown', e => {
-    if (menu && !menu.contains(e.target as Node) && !get('.pe-edit').contains(e.target as Node)) closeMenu();
+    if (menu && !menu.contains(e.target as Node) && !get('.pe-edit').contains(e.target as Node)) {
+      closeMenu();
+      // Clicking away only closes the menu. It must not draw, or drop the selection.
+      if (e.button === 0 && view.contains(e.target as Node)) e.stopPropagation();
+    }
   }, true);
 
   // After a mouse click, give the keyboard back to the tools. Otherwise Space
@@ -694,6 +707,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     size: 1, tip: 'round', shape: 'rectangle', style: 'outline', marquee: 'rectangle', painted: false, mode: 'replace',
     version: 2, tolerance: 0, contiguous: true, allLayers: true, gradient: 'linear', steps: '0', snap: 'any', dither: false,
     density: 100, perfect: false, mirrorX: false, mirrorY: false, lockAlpha: false,
+    tint: false, tintColor: '#FF00FF', tintOpacity: 45,
     custom: { size: 5, points: [{ x: 0, y: 0 }] } as CustomBrush,
   };
   try {
@@ -718,6 +732,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     const { density, mirrorX, mirrorY, lockAlpha } = settings;
     Object.assign(draft.options, { density, mirrorX, mirrorY, lockAlpha });
     showOptions();
+    showTint();
     try { localStorage.setItem('draw.settings', JSON.stringify(settings)); } catch { /* private mode */ }
   }
   for (const el of fields) {
@@ -738,11 +753,14 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     for (const el of Array.from(host.querySelectorAll<HTMLElement>('[data-for]'))) {
       el.hidden = !el.dataset.for!.split(' ').includes(tool) || (el.classList.contains('pe-brushes') && settings.tip !== 'custom');
     }
+    // A selection outlives its tool, so its highlight can be changed from any of them.
+    get('.pe-tintbox').hidden = !draft.mask && !SELECTING.includes(tool);
+    tintColor.hidden = get('[data-set=tintOpacity]').hidden = !settings.tint;
   }
   const tools = TOOLS.map(([key, label, letter]) => {
     const btn = document.createElement('button');
     btn.dataset.tool = key;
-    btn.title = `${label} (${letter.toUpperCase()})` + (key === 'pencil' ? ' · right-click erases' : '');
+    btn.title = `${label} (${letter.toUpperCase()})` + (key === 'pencil' ? ' · right-click erases' : SELECTING.includes(key) ? ' · right-click for menu' : '');
     btn.setAttribute('aria-label', label);
     btn.innerHTML = icon(key);
     btn.onclick = () => selectTool(key);
@@ -791,9 +809,10 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   }
   pickColor(picker, 'Choose paint color', () => paint, choose);
   pickColor(second, 'Choose second color', () => other, chooseSecond);
+  pickColor(tintColor, 'Choose highlight color', () => hexToWord(settings.tintColor)!, word => { settings.tintColor = wordToHex(word); applySettings(); });
   host.addEventListener('pointerdown', event => {
     if (!panel?.querySelector('.cp-dialog') || !(event.target instanceof Node) || panel.contains(event.target) ||
-        picker.contains(event.target) || second.contains(event.target)) return;
+        [picker, second, tintColor].some(btn => btn.contains(event.target as Node))) return;
     dismiss();
     if (view.contains(event.target)) event.stopPropagation();
   }, true);
@@ -1298,7 +1317,28 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   view.addEventListener('wheel', refreshStamp);
   view.addEventListener('scroll', refreshStamp);
 
-  let shownMask: Mask | null | undefined;
+  /** Keeps the outline with the pixels while they are dragged. */
+  function slideOutline(dx: number, dy: number) {
+    for (const path of [edgePath, antsPath]) path.setAttribute('transform', `translate(${dx} ${dy})`);
+  }
+  let shownMask: Mask | null | undefined, detailed = false, tinted = '', tintedMask: Mask | null = null;
+  /** Color the selection: when Highlight is on, or when it is too detailed to outline. */
+  function showTint() {
+    const now = draft.mask, box = draft.selectionBounds(), color = settings.tintColor;
+    tintColor.style.background = color;
+    tint.style.opacity = String(settings.tintOpacity / 100);
+    tint.hidden = !now || !box || !(settings.tint || detailed);
+    if (tint.hidden || !now || !box || (now === tintedMask && color === tinted)) return;
+    tintedMask = now;
+    tinted = color;
+    const image = new ImageData(box.w, box.h), out = new Uint32Array(image.data.buffer), word = hexToWord(color)!;
+    for (let y = 0, i = 0; y < box.h; y++) {
+      for (let at = (box.y + y) * width + box.x, end = at + box.w; at < end; at++, i++) if (now[at]) out[i] = word;
+    }
+    tint.width = width; // also clears it
+    tint.height = height;
+    tint.getContext('2d')!.putImageData(image, box.x, box.y);
+  }
   function showSelection() {
     const now = draft.mask;
     if (now === shownMask) return;
@@ -1307,14 +1347,10 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     edgePath.setAttribute('d', path ?? '');
     antsPath.setAttribute('d', path ?? '');
     antsPath.classList.toggle('pe-march', Boolean(path) && path!.length < 20000);
-    tint.hidden = path !== null;
-    if (path === null) { // too detailed to outline: tint it
-      tint.width = width;
-      tint.height = height;
-      const image = new ImageData(width, height), out = new Uint32Array(image.data.buffer), blue = rgbaToWord(59, 130, 246);
-      for (let i = 0; i < out.length; i++) if (now![i]) out[i] = blue;
-      tint.getContext('2d')!.putImageData(image, 0, 0);
-    }
+    slideOutline(0, 0);
+    detailed = path === null;
+    showTint();
+    showOptions();
     let n = 0;
     if (now) for (const v of now) n += v;
     get('.pe-selected').textContent = box ? `Selected ${box.w} × ${box.h} · ${n.toLocaleString()} px` : '';
@@ -1430,12 +1466,17 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     refresh();
     return true;
   }
-  function erase() {
-    if (!draft.mask) return;
+  /** Fill the selection solid, whatever Density and Lock transparency are set to. */
+  function fillSolid(word: number, kind?: string): boolean {
     const { density, lockAlpha } = draft.options;
     Object.assign(draft.options, { density: 100, lockAlpha: false });
-    const before = draft.revision, ran = edit(() => draft.fillMask(null, 0), 'delete');
+    const ran = edit(() => draft.fillMask(null, word), kind);
     Object.assign(draft.options, { density, lockAlpha });
+    return ran;
+  }
+  function erase() {
+    if (!draft.mask) return;
+    const before = draft.revision, ran = fillSolid(0, 'delete');
     if (ran && draft.revision === before) error.textContent = draft.nothing('delete');
   }
   /** An empty layer has nothing of its own to copy, so take what is visible. */
@@ -1487,7 +1528,8 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     },
     paste: () => paste(clipboard),
     lift: () => { const clip = take(); if (clip) { error.textContent = draft.addLayer(clip); refresh(); } },
-    fill: () => { edit(() => draft.fillMask(null, paint)); },
+    // The selection tools don't show Density or Lock transparency, so they don't apply there.
+    fill: () => { if (SELECTING.includes(tool)) fillSolid(paint); else edit(() => draft.fillMask(null, paint)); },
     outline: () => { edit(() => draft.outline(paint, false)); },
   };
   get('.pe-edit').onclick = event => {
@@ -1497,8 +1539,8 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
       { text: 'Select all', keys: 'Ctrl+A', run: actions.all },
       { text: 'Deselect', keys: 'Ctrl+D', off: none, run: actions.none },
       { text: 'Invert selection', keys: 'Ctrl+Shift+I', off: none, run: actions.invert },
-      { text: 'Grow by 1 px', off: none, run: actions.grow },
-      { text: 'Shrink by 1 px', off: none, run: actions.shrink },
+      { text: 'Expand by 1 px', off: none, run: actions.grow },
+      { text: 'Contract by 1 px', off: none, run: actions.shrink },
       null,
       { text: 'Cut', keys: 'Ctrl+X', off: none, run: actions.cut },
       { text: 'Copy', keys: 'Ctrl+C', run: actions.copy },
@@ -1511,6 +1553,21 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
       { text: 'Outline layer with paint', run: actions.outline },
     ], box.left, box.bottom + 4);
   };
+  /** Right-click menu of the selection tools. */
+  function selectionMenu(x: number, y: number) {
+    const none = !draft.mask;
+    // Resizing keeps the menu open, so it can be clicked again.
+    const resize = (run: () => void) => () => { run(); if (draft.mask) selectionMenu(x, y); };
+    openMenu([
+      { text: 'Fill with paint color', color: paint, off: none, run: actions.fill },
+      { text: 'Fill with color…', off: none, run: () => openPanel('Choose fill color', el => colorPanel(el, wordToHex(paint), hex => fillSolid(hexToWord(hex)!), dismiss)) },
+      null,
+      { text: 'Expand by 1 px', off: none, run: resize(actions.grow) },
+      { text: 'Contract by 1 px', off: none, run: resize(actions.shrink) },
+      null,
+      { text: 'Deselect', keys: 'Ctrl+D', off: none, run: actions.none },
+    ], x, y);
+  }
 
   // ── Drawing ───────────────────────────────────────────────────────────
   /** The pixel under the pointer, which may be off the canvas. */
@@ -1544,8 +1601,11 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   function redraw() {
     if (!stroke) return;
     const { key, start, last, shift, alt } = stroke;
-    if (key === 'move') draft.moveBy(last.x - start.x, last.y - start.y);
-    else if (key === 'line' || key === 'shape') {
+    if (key === 'move') {
+      draft.moveBy(last.x - start.x, last.y - start.y);
+      slideOutline(last.x - start.x, last.y - start.y);
+      showTint();
+    } else if (key === 'line' || key === 'shape') {
       const [a, b] = span(start, last, shift, alt, key === 'line');
       draft.revert();
       if (key === 'line') draft.line(a, b, brush, stroke.color);
@@ -1622,7 +1682,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   let lastDab: Point | null = null; // Shift+click continues from here
   view.onpointerdown = event => {
     if (saving || stroke || ![0, 1, 2].includes(event.button)) return;
-    // Right-click erases with the pencil and pans with everything else.
+    // Right-click erases with the pencil. Everything else pans, or opens a menu if it has one and the mouse stays put.
     const rightErase = event.button === 2 && activeTool() === 'pencil' && event.target === canvas;
     let key: Tool = rightErase ? 'eraser' : event.button !== 0 ? 'pan' : activeTool();
     if (event.target !== canvas && event.button === 0 && !['pan', 'select', 'move'].includes(key)) return;
@@ -1642,6 +1702,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     stroke = {
       id: event.pointerId, key, color: key === 'eraser' ? 0 : paint, start: at, last: freehand && event.shiftKey && lastDab ? lastDab : at,
       mode: pick, path: [p], left: view.scrollLeft, top: view.scrollTop, x: event.clientX, y: event.clientY, shift: event.shiftKey, alt: event.altKey,
+      menu: event.button === 2 && SELECTING.includes(activeTool()),
     };
     move(event);
   };
@@ -1650,6 +1711,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     if (stroke?.id !== event.pointerId) return;
     // Single-tap tools wait until we know the touch was not a gesture.
     const { key, color, mode: pick } = stroke, start = inside(stroke.start);
+    const asks = stroke.menu && Math.hypot(event.clientX - stroke.x, event.clientY - stroke.y) < 4;
     const within = stroke.start.x === start.x && stroke.start.y === start.y;
     const { tolerance, contiguous, allLayers } = settings;
     if (key === 'picker') {
@@ -1679,6 +1741,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     if (!draft.finish(key)) error.textContent = whyNothing(key, start, within);
     shownMask = undefined;
     refresh();
+    if (asks) selectionMenu(event.clientX, event.clientY);
   };
   /** Explains a paint stroke that changed nothing, when the reason is not on screen. */
   function whyNothing(key: Tool, p: Point, within: boolean): string {
