@@ -438,15 +438,25 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
   function boxOf(a: Point, b: Point): Rect {
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1 };
   }
-  function selectShape(kind: 'rectangle' | 'ellipse', a: Point, b: Point, mode: SelectMode, commit = true) {
-    const box = boxOf(a, b);
-    select(placeMask(shapeMask(kind, box.w, box.h), box), mode, commit);
+  /**
+   * Select a drawn area. `painted` leaves out pixels that are empty on the
+   * active layer. Returns why nothing was there to select, or ''.
+   */
+  function selectArea(area: Mask, mode: SelectMode, painted: boolean): string {
+    const pixels = current().pixels, hit = painted ? area.map((v, i) => (v && pixels[i] ? 1 : 0)) : area;
+    if (hit.includes(1)) { select(hit, mode); return ''; }
+    if (mode === 'replace' || mode === 'intersect') select(null);
+    return nothing('select', area);
   }
-  function selectLasso(points: Point[], mode: SelectMode, commit = true) {
+  function selectShape(kind: 'rectangle' | 'ellipse', a: Point, b: Point, mode: SelectMode, painted = false) {
+    const box = boxOf(a, b);
+    return selectArea(placeMask(shapeMask(kind, box.w, box.h), box), mode, painted);
+  }
+  function selectLasso(points: Point[], mode: SelectMode, painted = false) {
     const xs = points.map(p => p.x), ys = points.map(p => p.y);
     const lo = xs.reduce((a, b) => Math.min(a, b)), top = ys.reduce((a, b) => Math.min(a, b));
     const box = { x: lo, y: top, w: xs.reduce((a, b) => Math.max(a, b)) - lo + 1, h: ys.reduce((a, b) => Math.max(a, b)) - top + 1 };
-    select(placeMask(polygonMask(points.map(p => ({ x: p.x - lo, y: p.y - top })), box.w, box.h), box), mode, commit);
+    return selectArea(placeMask(polygonMask(points.map(p => ({ x: p.x - lo, y: p.y - top })), box.w, box.h), box), mode, painted);
   }
   /** Pixels like the one at (x, y): touching it, or anywhere. */
   function matchMask(x: number, y: number, { tolerance, contiguous, allLayers }: MatchOptions): Mask {
@@ -535,8 +545,8 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     return mask && !mask[i] ? 'selection' : paintMask && !paintMask[i] ? 'paint mask' : '';
   }
   /** Says the active layer has no pixels here (or selected), and which layer does. */
-  function nothing(verb: string, at?: Point): string {
-    const has = (l: DrawLayer) => (at ? l.pixels[at.y * width + at.x] : mask ? mask.some((v, i) => v && l.pixels[i]) : l.pixels.some(Boolean));
+  function nothing(verb: string, at: Point | Mask | null = mask): string {
+    const has = (l: DrawLayer) => (!at ? l.pixels.some(Boolean) : 'x' in at ? l.pixels[at.y * width + at.x] : at.some((v, i) => v && l.pixels[i]));
     const other = layers.slice().reverse().find(l => l.id !== active && l.visible && has(l));
     return `Nothing to ${verb} on "${current().name}".` + (other ? ` Try the "${other.name}" layer.` : '');
   }

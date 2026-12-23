@@ -483,6 +483,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
       <label data-for="shape">Shape <select data-set="shape">${choices([['rectangle', 'Rectangle'], ['ellipse', 'Ellipse'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['hexagon', 'Hexagon'], ['star', 'Star']])}</select></label>
       <label data-for="shape">Style <select data-set="style">${choices([['outline', 'Outline'], ['fill', 'Filled'], ['both', 'Outline + second color']])}</select></label>
       <label data-for="select">Shape <select data-set="marquee">${choices([['rectangle', 'Rectangle'], ['ellipse', 'Ellipse'], ['lasso', 'Lasso']])}</select></label>
+      <label data-for="select" title="Only select pixels painted on the current layer"><input type="checkbox" data-set="painted">Skip empty</label>
       <label data-for="gradient">Type <select data-set="gradient">${choices([['linear', 'Linear'], ['radial', 'Radial']])}</select></label>
       <label data-for="${PAINT}">${slider('size', 'Size', 1, 64)}</label>
       <label data-for="${PAINT}">Tip <select data-set="tip">${choices([['round', 'Round'], ['square', 'Square'], ['custom', 'Custom']])}</select></label>
@@ -690,7 +691,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
 
   // ── Tools and their options ───────────────────────────────────────────
   const settings = {
-    size: 1, tip: 'round', shape: 'rectangle', style: 'outline', marquee: 'rectangle', mode: 'replace',
+    size: 1, tip: 'round', shape: 'rectangle', style: 'outline', marquee: 'rectangle', painted: false, mode: 'replace',
     version: 2, tolerance: 0, contiguous: true, allLayers: true, gradient: 'linear', steps: '0', snap: 'any', dither: false,
     density: 100, perfect: false, mirrorX: false, mirrorY: false, lockAlpha: false,
     custom: { size: 5, points: [{ x: 0, y: 0 }] } as CustomBrush,
@@ -1664,8 +1665,8 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
         const { last, path } = stroke;
         const still = last.x === stroke.start.x && last.y === stroke.start.y && path.length < 2;
         if (still) { if (pick === 'replace') draft.select(null); }
-        else if (settings.marquee === 'lasso') draft.selectLasso(path, pick);
-        else draft.selectShape(settings.marquee as 'rectangle' | 'ellipse', start, inside(last), pick);
+        else error.textContent = settings.marquee === 'lasso' ? draft.selectLasso(path, pick, settings.painted)
+          : draft.selectShape(settings.marquee as 'rectangle' | 'ellipse', start, inside(last), pick, settings.painted);
       } else if (key === 'move') draft.endMove(stroke.last.x - stroke.start.x, stroke.last.y - stroke.start.y);
       else {
         cancelAnimationFrame(frame);

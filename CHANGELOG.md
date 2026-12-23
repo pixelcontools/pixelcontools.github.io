@@ -12,6 +12,7 @@
 - **Draw: paint mask.** Right-click a palette color to paint only over pixels of that color. Masked colors have a moving light blue border.
 - **Draw: Select colors.** Drag over palette colors to pick several, then replace them, mask them, or copy them to a new layer.
 - **Draw:** right-click erases with the Pencil.
+- **Draw: Skip empty.** With this ticked, the Select tool's lasso, rectangle and ellipse take only pixels painted on the current layer.
 
 ### Changed
 - **Draw** opens with an empty "Edits" layer on top of the original. Fill, Eyedropper, Select by color, Replace, Outline, Copy and Lock transparency follow the visible picture, so they work from that layer.
