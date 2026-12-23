@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useCompositorStore from '../../store/compositorStore';
+import { usePreviewedProject } from '../../hooks/usePreviewedProject';
 import GridOverlay from './GridOverlay';
 import DragInfoTooltip from './DragInfoTooltip';
 
@@ -12,17 +13,7 @@ function CanvasRenderer() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const storedProject = useCompositorStore((state) => state.project);
-  const layerPreview = useCompositorStore((state) => state.ui.layerPreview);
-  // While an editor previews a change, draw the preview in that layer's place
-  const project = useMemo(() => {
-    if (!layerPreview) return storedProject;
-    const { layerId, dx, dy, ...image } = layerPreview;
-    return {
-      ...storedProject,
-      layers: storedProject.layers.map((l) => (l.id === layerId ? { ...l, ...image, x: l.x + dx, y: l.y + dy } : l)),
-    };
-  }, [storedProject, layerPreview]);
+  const project = usePreviewedProject();
   const selectedLayerIds = useCompositorStore((state) => state.selectedLayerIds);
   const showSelectionBorders = useCompositorStore((state) => state.ui.showSelectionBorders);
   const showSelectionTools = useCompositorStore((state) => state.ui.showSelectionTools);

@@ -197,7 +197,8 @@ export function maskOutline(
 
 export type DrawDoc = ReturnType<typeof createDrawDoc>;
 
-export function createDrawDoc(source: Uint8ClampedArray, width: number, height: number) {
+/** `edits` starts with an empty "Edits" layer on top, so the original stays as it was. */
+export function createDrawDoc(source: Uint8ClampedArray, width: number, height: number, edits = false) {
   const size = width * height;
   const base = new Uint32Array(new Uint8ClampedArray(source).buffer);
   // Every fully transparent pixel is the same "empty" value.
@@ -210,8 +211,14 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
   let nextId = 2;
   let layers: readonly DrawLayer[] = [{ id: 1, name: 'Original', visible: true, locked: false, opacity: 1, pixels: base }];
   let active = 1;
+  if (edits) {
+    active = nextId++;
+    layers = [...layers, { id: active, name: 'Edits', visible: true, locked: false, opacity: 1, pixels: new Uint32Array(size) }];
+  }
   let mask: Mask | null = null;
   let bounds: Rect | null | undefined; // undefined = not measured yet
+  let paintWords: readonly number[] = []; // colors in the paint mask
+  let paintMask: Uint32Array | null = null; // which of them each paintable pixel had
   const options: PaintOptions = { density: 100, mirrorX: false, mirrorY: false, lockAlpha: false };
 
   const counts = new Map<number, number>();
@@ -249,12 +256,16 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     target[i] = word;
     stale.add(key);
   }
-  /** Write one pixel, respecting the canvas edge, selection and alpha lock. */
+  /** Does another visible layer have something here? */
+  const elsewhere = (i: number) => layers.some(l => l.id !== active && l.visible && l.opacity > 0 && l.pixels[i]);
+  /** Write one pixel, respecting the canvas edge, selection, paint mask and alpha lock. */
   function put(x: number, y: number, word: number) {
     if (x < 0 || x >= width || y < 0 || y >= height) return;
     const i = y * width + x;
     if (mask && !mask[i]) return;
-    if (options.lockAlpha && (!target[i] || !word)) return;
+    if (paintMask && !paintMask[i]) return;
+    // Judged by the visible picture, so it also works on an empty layer above it.
+    if (options.lockAlpha && !(word ? target[i] || flat[i] : elsewhere(i))) return;
     set(x, y, word);
   }
 
@@ -498,12 +509,45 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     select(now);
   }
 
+  // ── Paint mask ────────────────────────────────────────────────────────
+  /**
+   * Limit painting to the pixels showing one of these colors right now. They
+   * stay paintable after they change, until their color leaves the mask.
+   */
+  function setPaintMask(words: readonly number[]) {
+    flush();
+    const want = new Set(words), fresh = new Set(words.filter(w => !paintWords.includes(w)));
+    const next = new Uint32Array(size), found = new Set<number>();
+    let last = 0;
+    for (let i = 0; i < size; i++) {
+      const word = flat[i], had = paintMask ? paintMask[i] : 0;
+      const keep = word && fresh.has(word) ? word : had && want.has(had) ? had : 0;
+      if (!keep) continue;
+      next[i] = keep;
+      if (keep !== last) found.add(last = keep);
+    }
+    paintWords = Array.from(want).filter(w => found.has(w));
+    paintMask = paintWords.length ? next : null;
+  }
+  /** What keeps tools from painting this pixel, or ''. */
+  function blockedBy(x: number, y: number): string {
+    const i = y * width + x;
+    return mask && !mask[i] ? 'selection' : paintMask && !paintMask[i] ? 'paint mask' : '';
+  }
+  /** Says the active layer has no pixels here (or selected), and which layer does. */
+  function nothing(verb: string, at?: Point): string {
+    const has = (l: DrawLayer) => (at ? l.pixels[at.y * width + at.x] : mask ? mask.some((v, i) => v && l.pixels[i]) : l.pixels.some(Boolean));
+    const other = layers.slice().reverse().find(l => l.id !== active && l.visible && has(l));
+    return `Nothing to ${verb} on "${current().name}".` + (other ? ` Try the "${other.name}" layer.` : '');
+  }
+
   // ── Painting ──────────────────────────────────────────────────────────
   /** Start an action on the active layer. Returns why it can't, or ''. */
   function begin(): string {
     const layer = current();
     if (layer.locked) return `"${layer.name}" is locked.`;
     if (!layer.visible) return `"${layer.name}" is hidden.`;
+    flush();
     target = layer.pixels;
     trail = [];
     visits.clear();
@@ -592,14 +636,16 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
       }
     }
   }
-  function replaceColor(from: number, to: number, tolerance: number) {
+  /** Recolor these colors wherever this layer has them or shows them through. */
+  function replaceColors(from: readonly number[], to: number) {
+    const want = new Set(from), above = layers.slice(indexOf(active) + 1).filter(l => l.visible && l.opacity > 0);
     for (let i = 0; i < size; i++) {
-      if (target[i] && colorDistance(target[i], from) <= tolerance) put(i % width, Math.floor(i / width), to);
+      if (want.has(target[i]) || (want.has(flat[i]) && !above.some(l => l.pixels[i]))) put(i % width, Math.floor(i / width), to);
     }
   }
-  /** Draw around everything on the layer. */
+  /** Draw around everything on the layer, or in the picture if the layer is empty. */
   function outline(word: number, corners: boolean) {
-    const solid = target.slice();
+    const solid = (target.some(Boolean) ? target : flat).slice();
     const at = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height && solid[y * width + x] !== 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
@@ -651,7 +697,7 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     const why = begin();
     if (why) return why;
     const from = lift(target);
-    if (!from) return 'Nothing to move.';
+    if (!from?.words.some(Boolean)) return nothing('move');
     moving = { from, dx: 0, dy: 0 };
     return '';
   }
@@ -673,7 +719,7 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     const why = begin();
     if (why) return why;
     const from = lift(target);
-    if (!from) return 'Nothing to turn.';
+    if (!from?.words.some(Boolean)) return nothing('turn');
     const { w, h } = from, turn = kind === 'rotateCW' || kind === 'rotateCCW';
     const nw = turn ? h : w, nh = turn ? w : h;
     const words = new Uint32Array(w * h), inside = from.inside && new Uint8Array(w * h);
@@ -714,6 +760,17 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
       setMask(null);
     }
     insert({ id, name: name ?? `Layer ${id}`, visible: true, locked: false, opacity: 1, pixels }, indexOf(active) + 1);
+    finish('layer');
+    return '';
+  }
+  /** Copy every visible pixel of these colors to a new layer on top. */
+  function layerFromColors(words: readonly number[], name: string): string {
+    if (layers.length >= MAX_LAYERS) return `Up to ${MAX_LAYERS} layers.`;
+    flush();
+    const want = new Set(words), pixels = new Uint32Array(size);
+    for (let i = 0; i < size; i++) if (want.has(flat[i]) && (!mask || mask[i])) pixels[i] = flat[i];
+    if (!pixels.some(Boolean)) return mask ? 'None of those pixels are selected.' : 'No pixels have that color.';
+    insert({ id: nextId++, name, visible: true, locked: false, opacity: 1, pixels }, layers.length);
     finish('layer');
     return '';
   }
@@ -835,14 +892,16 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     get layers() { return layers; },
     get active() { return active; },
     get mask() { return mask; },
+    get paintWords() { return paintWords; },
     set active(id: number) { if (indexOf(id) >= 0) active = id; },
     wordAt(x: number, y: number, allLayers = true) { flush(); return (allLayers ? flat : current().pixels)[y * width + x]; },
     composite() { flush(); return new ImageData(rgba, width, height); },
-    begin, stroke, stamp, shape, fillMask, gradient, replaceColor, outline, revert, finish, travel,
+    begin, stroke, stamp, shape, fillMask, gradient, replaceColors, outline, revert, finish, travel,
     line(a: Point, b: Point, brush: Point[], word: number) { linePoints(a, b, (x, y) => stamp(x, y, brush, word)); },
     select, selectShape, selectLasso, selectColor, matchMask, invertSelection, growSelection, selectionBounds,
+    setPaintMask, blockedBy, nothing,
     beginMove, moveBy, endMove, transform, copy,
-    addLayer, duplicateLayer, removeLayer, mergeDown, moveLayer, setLayer,
+    addLayer, layerFromColors, duplicateLayer, removeLayer, mergeDown, moveLayer, setLayer,
     render, highlight, summary, editCounts,
   };
 }

@@ -51,6 +51,8 @@ Runs in a Web Worker for non-blocking processing:
 - `drawDoc.ts` is the document: layers, selection, tools and history, with no DOM except `render()`. `drawView.ts` is only the window around it. New tools go in the document first.
 - Every change is `begin()` → draw → `finish()`. `begin()` returns why the layer can't be edited (locked, hidden) or `''`. `revert()` undoes everything since the last `finish()`; live previews call it before each redraw.
 - Write pixels with `put()` (respects selection and lock) or `set()` (does not). Never write to a layer's array directly, or undo and the flattened picture miss it.
+- Draw opens on an empty "Edits" layer, so a tool that reads only the active layer finds nothing. Read `flat` (the visible picture) and write to the active layer, or return `nothing(verb)` to say which layer has the pixels.
+- The paint mask (`setPaintMask()`) is fixed when a color joins it and is not part of undo. `put()` enforces it.
 - Pixels are RGBA words and are saved with `encodePngExact()`. Don't pass results through a canvas: that changes translucent colors.
 - Draw anything that sits on top of the picture in the overlay SVG, in image pixels, like `drawGrid()`. Repeating CSS backgrounds are rounded per tile and drift; a separate canvas gets rounded on its own.
 

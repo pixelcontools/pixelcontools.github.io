@@ -9,7 +9,12 @@
 - **Flip / Rotate** (Modify menu): turn a layer to any angle by dragging, slider, preset or exact number, and flip it horizontally or vertically. 90° turns and flips are pixel-exact; other angles use Nearest, Bilinear, Bicubic or Lanczos. The canvas preview never touches the project until you apply.
 - Configurable export border width (1–100px) with slider and number input in Canvas Settings. Previously hardcoded to 1px.
 
+- **Draw: paint mask.** Right-click a palette color to paint only over pixels of that color. Masked colors have a moving light blue border.
+- **Draw: Select colors.** Drag over palette colors to pick several, then replace them, mask them, or copy them to a new layer.
+- **Draw:** right-click erases with the Pencil.
+
 ### Changed
+- **Draw** opens with an empty "Edits" layer on top of the original. Fill, Eyedropper, Select by color, Replace, Outline, Copy and Lock transparency follow the visible picture, so they work from that layer.
 - **Pixelator palette options** are now Preset, Custom, Auto (from image) and Original colors. Auto is the old K-Means checkbox from "No Recoloring", and now works with dithering. Suggest Colors is now "Find missing colors". Custom's tools are grouped into "Add colors" and "Clean up". Old settings and profiles carry over.
 - Pixelator profiles now remember the palette option.
 
@@ -19,6 +24,7 @@
 - Corrected store-patterns docs to reflect `useAutoHistory` auto-push behavior
 
 ### Fixed
+- **Flip / Rotate, Text and Shape on phones:** "Preview on canvas" now shows the canvas inside the dialog, which covers the real one. Text and Shape also show their preview again; it was cut off.
 - **Draw:** the pixel grid now lines up with the pixels at every zoom level. It used to drift away from the top-left corner, most visibly on large images.
 - A long layer name no longer pushes a dialog's close button off the screen.
 - Pixelator: editing a K-Means color no longer empties the Custom palette, and removing one works. Prune and Remove also work on base colors. Replacing an existing Custom palette asks first.

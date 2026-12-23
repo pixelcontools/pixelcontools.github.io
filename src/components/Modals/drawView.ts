@@ -267,7 +267,27 @@ const STYLE = `
 .pe-root .pe-strip [aria-pressed=true] { box-shadow: inset 0 0 0 2px white, inset 0 0 0 3px black; }
 .pe-root .pe-strip .pe-hit { box-shadow: inset 0 0 0 2px gold, inset 0 0 0 3px black; }
 .pe-root .pe-strip .pe-hit[aria-pressed=true] { box-shadow: inset 0 0 0 2px white, inset 0 0 0 3px black, 0 0 0 1px gold; }
-.pe-root .pe-strip button:is(:hover,:focus-visible) { z-index: 1; transform: scale(1.35); outline: 1px solid var(--panel); outline-offset: -1px; }
+.pe-root .pe-picks, .pe-root .pe-maskrow { flex: none; flex-wrap: wrap; padding-top: 0; }
+.pe-root .pe-picks button { height: 28px; padding: 0 9px; }
+.pe-root .pe-picks i { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--edge); border-radius: 2px; }
+.pe-root .pe-picked { flex: 1; min-width: 80px; font-size: 12px; color: var(--sub); }
+.pe-root .pe-choose[aria-pressed=true] { background: var(--accent); }
+.pe-root .pe-maskoff { height: 26px; font-size: 12px; color: #7dd3fc; border-color: currentColor; }
+.pe-root .pe-choosing { touch-action: pan-y; }
+.pe-root .pe-choosing .pe-strip button { cursor: cell; touch-action: pan-y; }
+.pe-root .pe-choosing .pe-strip [aria-pressed=true]::before {
+  content: '✓'; position: absolute; inset: 3px; border-radius: 50%; background: rgba(0,0,0,.75); color: #fff; font: 700 10px/14px system-ui; text-align: center;
+}
+.pe-root .pe-strip .pe-masked::after {
+  --dash: linear-gradient(90deg, #7dd3fc 60%, #0c4a6e 0); --dashv: linear-gradient(#7dd3fc 60%, #0c4a6e 0);
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: var(--dash) 0 0 / 10px 2px repeat-x, var(--dash) 0 100% / 10px 2px repeat-x, var(--dashv) 0 0 / 2px 10px repeat-y, var(--dashv) 100% 0 / 2px 10px repeat-y;
+  animation: pe-orbit .7s linear infinite;
+}
+.pe-root .pe-strip .pe-masked[aria-pressed=true] { box-shadow: inset 0 0 0 4px white, inset 0 0 0 5px black; }
+@keyframes pe-orbit { to { background-position: 10px 0, -10px 100%, 0 -10px, 100% 10px; } }
+@media (prefers-reduced-motion: reduce) { .pe-root .pe-strip .pe-masked::after { animation: none; } }
+.pe-root .pe-swatches:not(.pe-choosing) .pe-strip button:is(:hover,:focus-visible) { z-index: 1; transform: scale(1.35); outline: 1px solid var(--panel); outline-offset: -1px; }
 .pe-root .pe-footer { border-top: 1px solid var(--edge); flex-wrap: wrap; }
 .pe-root .pe-footer button { font-weight: 600; padding: 0 14px; }
 .pe-root .pe-stats { color: var(--sub); }
@@ -405,7 +425,8 @@ const STYLE = `
   .pe-root .pe-footer .pe-cancel { margin-left: 0; }
   .pe-root .cp-dialog { grid-area: 3 / 1 / -1 / 2; inset: 0; width: 100%; max-height: 100%; }
   .pe-root .pe-sort { flex: 1; min-width: 0; }
-  .pe-root .pe-search { order: 1; flex-basis: 100%; }
+  .pe-root .pe-search { order: 1; flex-basis: calc(100% - 120px); }
+  .pe-root .pe-choose { order: 2; }
   .pe-root .pe-swatches { flex: 1 0 80px; max-height: none; }
   .pe-root .pe-footer { display: grid; grid-template-columns: 1fr 1fr; }
   .pe-root .pe-error { grid-column: 1 / -1; overflow-wrap: anywhere; }
@@ -418,7 +439,7 @@ const STYLE = `
   .pe-root .pe-tools button { padding: 0 6px; }
   .pe-root .pe-layers { width: 100%; justify-content: center; margin-left: 0; font-size: 12px; }
   .pe-root .pe-coords, .pe-root .pe-ink > span { display: none; }
-  .pe-root .pe-colors .pe-sort { flex: 1 1 100%; }
+  .pe-root .pe-colors .pe-sort { flex: 1 1 60%; }
   .pe-root .pe-swatches { margin: 0 6px 6px; max-height: 22dvh; }
   .pe-root .pe-row { padding: 5px 7px; }
   .pe-root .pe-footer button { padding-inline: 6px; }
@@ -437,7 +458,7 @@ const STYLE = `
 export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   const { layer } = options;
   const { width, height } = layer;
-  const draft = createDrawDoc(options.pixels, width, height);
+  const draft = createDrawDoc(options.pixels, width, height, true);
   const host = document.createElement('div');
   host.className = 'pe-root';
   const PAINT = 'pencil eraser line shape';
@@ -513,7 +534,15 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
         <button class="pe-clear-search" aria-label="Clear search" hidden>×</button>
       </div>
       <select class="pe-sort" aria-label="Sort palette"></select>
+      <button class="pe-choose" aria-pressed="false" title="Drag over palette colors to pick several">Select colors</button>
     </div>
+    <div class="pe-row pe-picks" hidden>
+      <span class="pe-picked" role="status"></span>
+      <button data-pick="replace" title="Replace with paint color" aria-label="Replace with paint color">Replace <i></i></button>
+      <button data-pick="mask" title="Paint only over these colors">Mask</button>
+      <button data-pick="layer" title="Copy these colors to a new layer">New layer</button>
+    </div>
+    <div class="pe-row pe-maskrow" hidden><button class="pe-maskoff" title="Turn off the paint mask"></button></div>
     <div class="pe-swatches" role="group" aria-label="Palette">
       <details class="pe-section" data-key="image"><summary>Layer palette <span class="pe-n"></span></summary>
         <div class="pe-strip"></div><div class="pe-empty" hidden></div></details>
@@ -662,11 +691,16 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   // ── Tools and their options ───────────────────────────────────────────
   const settings = {
     size: 1, tip: 'round', shape: 'rectangle', style: 'outline', marquee: 'rectangle', mode: 'replace',
-    tolerance: 0, contiguous: true, allLayers: false, gradient: 'linear', steps: '0', snap: 'any', dither: false,
+    version: 2, tolerance: 0, contiguous: true, allLayers: true, gradient: 'linear', steps: '0', snap: 'any', dither: false,
     density: 100, perfect: false, mirrorX: false, mirrorY: false, lockAlpha: false,
     custom: { size: 5, points: [{ x: 0, y: 0 }] } as CustomBrush,
   };
-  try { Object.assign(settings, JSON.parse(localStorage.getItem('draw.settings') || '{}')); } catch { /* use defaults */ }
+  try {
+    const saved = JSON.parse(localStorage.getItem('draw.settings') || '{}');
+    // Before the Edits layer this was off by default; now Fill and Eyedropper need it on.
+    if (saved.version !== settings.version) delete saved.allLayers;
+    Object.assign(settings, saved, { version: settings.version });
+  } catch { /* use defaults */ }
   const values = settings as unknown as Record<string, unknown>;
   const fields = Array.from(host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-set]'));
   let brush: Point[] = [];
@@ -707,7 +741,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   const tools = TOOLS.map(([key, label, letter]) => {
     const btn = document.createElement('button');
     btn.dataset.tool = key;
-    btn.title = `${label} (${letter.toUpperCase()})`;
+    btn.title = `${label} (${letter.toUpperCase()})` + (key === 'pencil' ? ' · right-click erases' : '');
     btn.setAttribute('aria-label', label);
     btn.innerHTML = icon(key);
     btn.onclick = () => selectTool(key);
@@ -762,11 +796,34 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     dismiss();
     if (view.contains(event.target)) event.stopPropagation();
   }, true);
+  function replaceColors(words: readonly number[]) {
+    const before = draft.revision;
+    if (!edit(() => draft.replaceColors(words, paint), 'replace') || draft.revision !== before) return;
+    error.textContent = draft.mask ? 'None of those pixels are selected.'
+      : draft.paintWords.length ? 'Outside the paint mask.' : draft.nothing('replace');
+  }
+  function maskColors(words: readonly number[]) {
+    if (stroke || saving) return;
+    error.textContent = '';
+    draft.setPaintMask(words);
+    palette.update();
+  }
+  function layerFromColors(words: readonly number[]) {
+    if (stroke || saving) return;
+    error.textContent = draft.layerFromColors(words, words.length === 1 ? wordToHex(words[0]) : words.length.toLocaleString() + ' colors');
+    refresh();
+  }
+  const canMask = (words: readonly number[]) => words.some(w => draft.counts.get(w) || draft.paintWords.includes(w));
   function colorMenu(word: number, x: number, y: number) {
+    const masked = draft.paintWords, on = masked.includes(word);
     openMenu([
       { text: 'Use as second color', run: () => chooseSecond(word) },
-      { text: 'Select this color', run: () => { draft.selectColor(word, 0, settings.mode as SelectMode, settings.allLayers); refresh(); } },
-      { text: 'Replace with paint color', off: word === paint, run: () => edit(() => draft.replaceColor(word, paint, 0)) },
+      { text: 'Select this color', run: () => { draft.selectColor(word, 0, settings.mode as SelectMode, true); refresh(); } },
+      { text: 'Replace with paint color', off: word === paint, run: () => replaceColors([word]) },
+      { text: 'New layer from this color', off: !draft.counts.get(word), run: () => layerFromColors([word]) },
+      null,
+      { text: on ? 'Remove from paint mask' : masked.length ? 'Add to paint mask' : 'Paint only over this color', off: !canMask([word]),
+        run: () => maskColors(on ? masked.filter(w => w !== word) : [...masked, word]) },
     ], x, y);
   }
 
@@ -784,6 +841,11 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     let renderedRevision = -1, later = 0;
     cleanups.push(() => clearTimeout(later));
     const count = (word: number) => draft.counts.get(word) || 0;
+    // A masked color stays listed once it is painted over, so it can be unmasked.
+    const paintedOver = () => draft.paintWords.filter(w => !count(w));
+
+    let choosing = false, picks = new Set<number>();
+    let sweep: null | { id: number; on: boolean; x: number; y: number; before: number[] } = null;
 
     const defaults: Record<string, boolean> = { image: true, owned: false, edits: true };
     interface Section {
@@ -801,7 +863,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
         base() {
           if (key === 'owned') return (ownedCache ??= options.owned()).slice();
           if (key === 'edits') return Array.from(draft.editCounts().keys());
-          return Array.from(draft.counts.keys()).filter(w => count(w) > 0);
+          return Array.from(draft.counts.keys()).filter(w => count(w) > 0).concat(paintedOver());
         },
         note: ({
           image: 'The layer has no pixels yet.',
@@ -879,7 +941,8 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
         });
         section.colors = base;
         section.signature = null;
-        section.label.textContent = '(' + base.length.toLocaleString() + (local.size ? ', ' + local.size + ' found' : '') + ')';
+        const shown = base.length - (section.key === 'image' ? paintedOver().length : 0);
+        section.label.textContent = '(' + shown.toLocaleString() + (local.size ? ', ' + local.size + ' found' : '') + ')';
         section.empty.hidden = base.length > 0;
         section.empty.textContent = section.note;
       }
@@ -888,7 +951,8 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     }
     function describe(section: Section, word: number) {
       const n = section.pixels(word);
-      return wordToHex(word) + ' · ' + n.toLocaleString() + (n === 1 ? ' pixel' : ' pixels') + (section.key === 'edits' ? ' painted' : '');
+      return wordToHex(word) + ' · ' + n.toLocaleString() + (n === 1 ? ' pixel' : ' pixels') + (section.key === 'edits' ? ' painted' : '')
+        + (draft.paintWords.includes(word) ? ' · paint mask' : '');
     }
     function showTip(e: MouseEvent, section: Section, word: number) {
       if ((e as PointerEvent).pointerType === 'touch') return;
@@ -961,15 +1025,30 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
           btn.onpointerenter = e => showTip(e, section, word);
           btn.onpointermove = moveTip;
           btn.onpointerleave = hideTip;
-          btn.onclick = () => choose(word);
-          btn.oncontextmenu = e => { e.preventDefault(); hideTip(); colorMenu(word, e.clientX, e.clientY); };
+          btn.onclick = e => {
+            if (!choosing) return choose(word);
+            if (e.detail) return; // the pointer already picked it
+            if (!picks.delete(word)) picks.add(word);
+            showPicks();
+          };
+          btn.oncontextmenu = e => {
+            e.preventDefault();
+            hideTip();
+            if (!choosing) return colorMenu(word, e.clientX, e.clientY);
+            sweep = null;
+            picks.add(word);
+            showPicks();
+            pickMenu(e.clientX, e.clientY);
+          };
           strip.appendChild(btn);
         }
       }
+      const masked = new Set(draft.paintWords);
       for (const btn of Array.from(strip.children) as HTMLElement[]) {
         const word = Number(btn.dataset.word);
         btn.setAttribute('aria-label', describe(section, word));
-        btn.setAttribute('aria-pressed', String(word === selected));
+        btn.setAttribute('aria-pressed', String(choosing ? picks.has(word) : word === selected));
+        btn.classList.toggle('pe-masked', masked.has(word));
         btn.classList.toggle('pe-hit', hits.has(word));
       }
     }
@@ -981,7 +1060,104 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
       rebuild();
       renderedRevision = draft.revision;
       render();
+      showPicks();
+      const n = draft.paintWords.length;
+      get('.pe-maskrow').hidden = !n;
+      get('.pe-maskoff').textContent = `Paint mask: ${n.toLocaleString()} ${n === 1 ? 'color' : 'colors'} ✕`;
     }
+
+    // ── Picking several colors ──────────────────────────────────────────
+    const chooseBtn = get('.pe-choose'), pickBar = get('.pe-picks');
+    const pickActions: Record<string, (words: number[]) => void> = { replace: replaceColors, mask: maskColors, layer: layerFromColors };
+    const cannot: Record<string, (words: number[]) => boolean> = {
+      replace: words => !words.some(w => w !== paint && count(w)),
+      mask: words => !canMask(words),
+      layer: words => !words.some(count),
+    };
+    function showPicks() {
+      if (!choosing) return;
+      const words = Array.from(picks), n = words.reduce((sum, w) => sum + count(w), 0);
+      get('.pe-picked').textContent = words.length
+        ? `${words.length.toLocaleString()} ${words.length === 1 ? 'color' : 'colors'} · ${n.toLocaleString()} px` : 'Drag over colors';
+      for (const btn of Array.from(pickBar.querySelectorAll<HTMLButtonElement>('[data-pick]'))) btn.disabled = cannot[btn.dataset.pick!](words);
+      pickBar.querySelector('i')!.style.background = wordToCss(paint);
+      render();
+    }
+    function setChoosing(on: boolean) {
+      choosing = on;
+      sweep = null;
+      picks.clear();
+      pickBar.hidden = !on;
+      chooseBtn.setAttribute('aria-pressed', String(on));
+      swatches.classList.toggle('pe-choosing', on);
+      showPicks();
+      render();
+    }
+    function runPick(key: string) {
+      const words = Array.from(picks);
+      setChoosing(false);
+      pickActions[key](words);
+    }
+    function pickMenu(x: number, y: number) {
+      const words = Array.from(picks), what = words.length === 1 ? 'this color' : words.length.toLocaleString() + ' colors';
+      openMenu([
+        { text: `Replace ${what} with paint color`, off: cannot.replace(words), run: () => runPick('replace') },
+        { text: `Paint only over ${what}`, off: cannot.mask(words), run: () => runPick('mask') },
+        { text: `New layer from ${what}`, off: cannot.layer(words), run: () => runPick('layer') },
+      ], x, y);
+    }
+    chooseBtn.onclick = () => { closeMenu(); hideTip(); setChoosing(!choosing); };
+    for (const btn of Array.from(pickBar.querySelectorAll<HTMLElement>('[data-pick]'))) btn.onclick = () => runPick(btn.dataset.pick!);
+    get('.pe-maskoff').onclick = () => maskColors([]);
+
+    /** The palette color at a screen position, from the layout alone. */
+    function colorAt(x: number, y: number): number | undefined {
+      const box = swatches.getBoundingClientRect();
+      if (y < box.top || y >= box.bottom) return undefined;
+      for (const { el, strip, colors } of sections) {
+        if (!el.open) continue;
+        const area = strip.getBoundingClientRect(), columns = Math.max(1, Math.floor(strip.clientWidth / 20));
+        const column = Math.floor((x - area.left) / 20), row = Math.floor((y - area.top) / 20);
+        if (y < Math.max(area.top, el.querySelector('summary')!.getBoundingClientRect().bottom) || y >= area.bottom) continue;
+        return column >= 0 && column < columns ? colors[row * columns + column] : undefined;
+      }
+      return undefined;
+    }
+    /** Pick (or unpick) everything between the last position and this one. */
+    function sweepTo(event: PointerEvent) {
+      if (!sweep) return;
+      const dx = event.clientX - sweep.x, dy = event.clientY - sweep.y, steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 6));
+      for (let i = 0; i <= steps; i++) {
+        const word = colorAt(sweep.x + dx * i / steps, sweep.y + dy * i / steps);
+        if (word === undefined) continue;
+        if (sweep.on) picks.add(word);
+        else picks.delete(word);
+      }
+      sweep.x = event.clientX;
+      sweep.y = event.clientY;
+      showPicks();
+    }
+    swatches.addEventListener('pointerdown', e => {
+      const word = colorAt(e.clientX, e.clientY);
+      if (!choosing || sweep || e.button !== 0 || word === undefined || !(e.target as Element).closest('.pe-strip button')) return;
+      hideTip();
+      sweep = { id: e.pointerId, on: !picks.has(word), x: e.clientX, y: e.clientY, before: Array.from(picks) };
+      try { swatches.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+      // A finger may be about to scroll: wait until it moves sideways or lifts.
+      if (e.pointerType !== 'touch') sweepTo(e);
+    });
+    swatches.addEventListener('pointermove', e => { if (sweep?.id === e.pointerId) sweepTo(e); });
+    swatches.addEventListener('pointerup', e => {
+      if (sweep?.id !== e.pointerId) return;
+      sweepTo(e);
+      sweep = null;
+    });
+    swatches.addEventListener('pointercancel', e => {
+      if (sweep?.id !== e.pointerId) return;
+      picks = new Set(sweep.before);
+      sweep = null;
+      showPicks();
+    });
     sort.onchange = () => { remember('paletteSort', sort.value); update(); };
     search.oninput = () => {
       clean();
@@ -1006,7 +1182,10 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     swatches.onscroll = () => { hideTip(); render(); };
     update();
     return {
-      select(word: number) { selected = word; render(); },
+      select(word: number) { selected = word; render(); showPicks(); },
+      update,
+      get choosing() { return choosing; },
+      stopChoosing: () => setChoosing(false),
       refresh() {
         // Pan and resize do not change the colors or their order.
         if (draft.revision === renderedRevision) return render();
@@ -1254,11 +1433,14 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     if (!draft.mask) return;
     const { density, lockAlpha } = draft.options;
     Object.assign(draft.options, { density: 100, lockAlpha: false });
-    edit(() => draft.fillMask(null, 0), 'delete');
+    const before = draft.revision, ran = edit(() => draft.fillMask(null, 0), 'delete');
     Object.assign(draft.options, { density, lockAlpha });
+    if (ran && draft.revision === before) error.textContent = draft.nothing('delete');
   }
+  /** An empty layer has nothing of its own to copy, so take what is visible. */
+  const take = (allLayers = false) => (allLayers ? null : draft.copy()) ?? draft.copy(true);
   function copy(allLayers = false): boolean {
-    const clip = draft.copy(allLayers);
+    const clip = take(allLayers);
     if (!clip) { error.textContent = 'Nothing to copy.'; return false; }
     clipboard = clip;
     clipboardShared = false;
@@ -1297,9 +1479,13 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     shrink: select(() => draft.growSelection(-1)),
     copy: () => { copy(); },
     copyAll: () => { copy(true); },
-    cut: () => { if (draft.mask && copy()) erase(); },
+    cut: () => {
+      if (!draft.mask) return;
+      if (!draft.copy()) error.textContent = draft.nothing('cut');
+      else if (copy()) erase();
+    },
     paste: () => paste(clipboard),
-    lift: () => { const clip = draft.copy(); if (clip) { error.textContent = draft.addLayer(clip); refresh(); } },
+    lift: () => { const clip = take(); if (clip) { error.textContent = draft.addLayer(clip); refresh(); } },
     fill: () => { edit(() => draft.fillMask(null, paint)); },
     outline: () => { edit(() => draft.outline(paint, false)); },
   };
@@ -1435,7 +1621,9 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   let lastDab: Point | null = null; // Shift+click continues from here
   view.onpointerdown = event => {
     if (saving || stroke || ![0, 1, 2].includes(event.button)) return;
-    let key = event.button !== 0 ? 'pan' : activeTool();
+    // Right-click erases with the pencil and pans with everything else.
+    const rightErase = event.button === 2 && activeTool() === 'pencil' && event.target === canvas;
+    let key: Tool = rightErase ? 'eraser' : event.button !== 0 ? 'pan' : activeTool();
     if (event.target !== canvas && event.button === 0 && !['pan', 'select', 'move'].includes(key)) return;
     event.preventDefault();
     (document.activeElement as HTMLElement | null)?.blur?.();
@@ -1487,10 +1675,19 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     }
     stroke = null;
     endFrame();
-    draft.finish(key);
+    if (!draft.finish(key)) error.textContent = whyNothing(key, start, within);
     shownMask = undefined;
     refresh();
   };
+  /** Explains a paint stroke that changed nothing, when the reason is not on screen. */
+  function whyNothing(key: Tool, p: Point, within: boolean): string {
+    if (!within || !['pencil', 'eraser', 'line', 'shape', 'fill', 'gradient'].includes(key)) return error.textContent ?? '';
+    const wall = draft.blockedBy(p.x, p.y);
+    if (wall) return `Outside the ${wall}.`;
+    if (key !== 'eraser' || !alphaOf(draft.wordAt(p.x, p.y))) return '';
+    if (!draft.wordAt(p.x, p.y, false)) return draft.nothing('erase', p);
+    return settings.lockAlpha ? 'Transparency is locked.' : '';
+  }
   view.onpointercancel = view.onlostpointercapture = event => { if (stroke?.id === event.pointerId) cancelStroke(); };
 
   function travel(back: boolean) {
@@ -1610,7 +1807,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     if (panel) return dismiss();
     if (compose) return compose();
     if (stroke) return cancelStroke();
-    if (!saving && ((!draft.dirty && draft.layers.length === 1) || window.confirm('Discard your unapplied drawing?'))) options.close();
+    if (!saving && ((!draft.dirty && draft.layers.every(l => l.id === 1 || !l.pixels.some(Boolean))) || window.confirm('Discard your unapplied drawing?'))) options.close();
   }
   get('.pe-cancel').onclick = requestClose;
   save.onclick = () => {
@@ -1672,6 +1869,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     }
     if (key === 'escape') {
       event.preventDefault();
+      if (palette.choosing && !menu && !panel && !compose && !stroke) return palette.stopChoosing();
       return requestClose();
     }
     if (panel || compose || saving) return;

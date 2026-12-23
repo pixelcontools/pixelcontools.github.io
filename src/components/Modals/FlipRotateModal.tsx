@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DraggableModal from './DraggableModal';
+import CanvasPreview from './CanvasPreview';
 import useCompositorStore from '../../store/compositorStore';
 import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useCanvasCovered } from '../../hooks/useCanvasCovered';
 import { Layer } from '../../types/compositor.types';
 import { rotateAndFlipImage } from '../../utils/imageProcessing';
 import type { ResampleMethod } from '../../utils/rotatePixels';
@@ -31,13 +33,14 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ onClose, layer }) => 
   const layerCount = useCompositorStore((s) => s.project.layers.length);
   const cropCanvasToLayers = useCompositorStore((s) => s.cropCanvasToLayers);
   const isPortrait = usePortraitMode();
+  const isCanvasCovered = useCanvasCovered();
 
   const [rotation, setRotation] = useState<number>(0);
   const [angleText, setAngleText] = useState<string>('0');
   const [flipH, setFlipH] = useState<boolean>(false);
   const [flipV, setFlipV] = useState<boolean>(false);
   const [resample, setResample] = useState<ResampleMethod>('nearest');
-  const [previewOnCanvas, setPreviewOnCanvas] = useState<boolean>(true);
+  const [previewOnCanvas, setPreviewOnCanvas] = useState<boolean>(!isCanvasCovered);
   const [isApplying, setIsApplying] = useState<boolean>(false);
 
   const dragRef = useRef<{ centerX: number; centerY: number; startPointerDeg: number; startRotation: number } | null>(null);
@@ -281,24 +284,30 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ onClose, layer }) => 
             backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
           }}
         >
-          {/* A live CSS transform, so it follows the pointer instantly */}
-          <div className="absolute inset-0 flex items-center justify-center p-8 pointer-events-none">
-            <img
-              src={layer.imageData}
-              alt="Flip / rotate preview"
-              draggable={false}
-              className="select-none"
-              style={{
-                width: layer.width >= layer.height ? '60%' : 'auto',
-                height: layer.width >= layer.height ? 'auto' : '60%',
-                maxWidth: '60%',
-                maxHeight: '60%',
-                objectFit: 'contain',
-                transform: `rotate(${rotation}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`,
-                imageRendering: resample === 'nearest' ? 'pixelated' : 'auto',
-              }}
-            />
-          </div>
+          {previewOnCanvas && isCanvasCovered ? (
+            <div className="absolute inset-0 p-2 pointer-events-none">
+              <CanvasPreview />
+            </div>
+          ) : (
+            /* A live CSS transform, so it follows the pointer instantly */
+            <div className="absolute inset-0 flex items-center justify-center p-8 pointer-events-none">
+              <img
+                src={layer.imageData}
+                alt="Flip / rotate preview"
+                draggable={false}
+                className="select-none"
+                style={{
+                  width: layer.width >= layer.height ? '60%' : 'auto',
+                  height: layer.width >= layer.height ? 'auto' : '60%',
+                  maxWidth: '60%',
+                  maxHeight: '60%',
+                  objectFit: 'contain',
+                  transform: `rotate(${rotation}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`,
+                  imageRendering: resample === 'nearest' ? 'pixelated' : 'auto',
+                }}
+              />
+            </div>
+          )}
 
           <div
             ref={overlayRef}

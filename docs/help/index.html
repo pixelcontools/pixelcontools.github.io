@@ -1092,8 +1092,8 @@
       <table>
         <thead><tr><th>Tool</th><th>Key</th><th>Notes</th></tr></thead>
         <tbody>
-          <tr><td><strong>Pan</strong></td><td>H</td><td>Also hold Space, or drag with the right mouse button. Scroll or pinch to zoom.</td></tr>
-          <tr><td><strong>Pencil, Eraser</strong></td><td>B, E</td><td>Shift+click draws a straight line from the last point.</td></tr>
+          <tr><td><strong>Pan</strong></td><td>H</td><td>Also hold Space, or drag with the middle mouse button (or the right one, except with Pencil). Scroll or pinch to zoom.</td></tr>
+          <tr><td><strong>Pencil, Eraser</strong></td><td>B, E</td><td>Shift+click draws a straight line from the last point. With Pencil, the right mouse button erases.</td></tr>
           <tr><td><strong>Fill</strong></td><td>G</td><td>Tolerance also fills similar colors. Turn off Connected to fill them everywhere.</td></tr>
           <tr><td><strong>Gradient</strong></td><td>D</td><td>From the paint color to the second color. Set Colors to a palette to use only its colors, and Dither to mix them.</td></tr>
           <tr><td><strong>Eyedropper</strong></td><td>I</td><td>Or hold Alt with Pencil, Fill or Gradient.</td></tr>
@@ -1110,13 +1110,18 @@
         <li><strong>Density:</strong> below 100 leaves an even pattern of gaps, for shading.</li>
         <li><strong>Pixel perfect:</strong> removes extra corner pixels from 1 px lines.</li>
         <li><strong>Mirror:</strong> draws the other half for you.</li>
-        <li><strong>Lock transparency:</strong> only recolors pixels that are already there.</li>
+        <li><strong>Lock transparency:</strong> only recolors pixels that are already there, on any layer.</li>
       </ul>
 
       <h2>Colors</h2>
-      <p>Click a palette color to paint with it. Right-click it to select it everywhere, replace it, or make it the second color. <strong>X</strong> swaps the two colors.</p>
+      <p>Click a palette color to paint with it. Right-click it to select it everywhere, replace it, copy it to a new layer, or make it the second color. <strong>X</strong> swaps the two colors.</p>
+      <ul>
+        <li><strong>Paint mask:</strong> right-click a color and choose <strong>Paint only over this color</strong>. Every tool that paints or erases then leaves other pixels alone. Masked colors get a moving light blue border. The mask covers the pixels that had the color when you turned it on, so you can repaint them as often as you like. Right-click the color again to take it out, or click <strong>Paint mask ✕</strong> to turn it off.</li>
+        <li><strong>Select colors:</strong> click the button, then drag over palette colors to pick several. <strong>Replace</strong>, <strong>Mask</strong> or copy them to a <strong>New layer</strong>. The other layers keep their pixels.</li>
+      </ul>
 
       <h2>Layers</h2>
+      <p>Draw opens with an empty <strong>Edits</strong> layer on top, so your changes stay separate from the <strong>Original</strong>. Erasing on Edits brings the original pixels back. To delete those, select the Original layer first. With <strong>All layers</strong> ticked, Fill, Eyedropper and Select by color look at the whole picture.</p>
       <p>Layers here exist only while Draw is open and are combined when you apply. Double-click a name to rename it, and drag to reorder. Opacity below 100% mixes colors, which can create ones that aren't in your palette.</p>
     </section>
 

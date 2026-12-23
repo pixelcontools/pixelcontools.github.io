@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import DraggableModal from './DraggableModal';
+import CanvasPreview from './CanvasPreview';
+import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useCanvasCovered } from '../../hooks/useCanvasCovered';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import { SYSTEM_FONTS, getAllFonts, preloadAllGoogleFonts } from '../../utils/fonts';
@@ -28,6 +31,8 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [fontSearch, setFontSearch] = useState<string>('');
   const [isFontDropdownOpen, setIsFontDropdownOpen] = useState<boolean>(false);
+  const isPortrait = usePortraitMode();
+  const isCanvasCovered = useCanvasCovered();
   const [previewOnCanvas, setPreviewOnCanvas] = useState<boolean>(false);
   const [disableTransparency, setDisableTransparency] = useState<boolean>(true);
   const [lineHeight, setLineHeight] = useState<number>(1.2);
@@ -355,9 +360,9 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
       noPadding={true}
       modalId="modal-text-layer"
     >
-      <div className="flex text-gray-200 h-full w-full overflow-hidden">
-        {/* Left: Controls */}
-        <div className="w-80 border-r border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800">
+      <div className={`${isPortrait ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
+        {/* Controls */}
+        <div className={`${isPortrait ? 'border-t max-h-[55vh]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
           <div className="overflow-y-auto flex-1 p-4 space-y-5">
             
             {/* Text Input */}
@@ -635,8 +640,8 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
           </div>
         </div>
 
-        {/* Right: Preview */}
-        <div className="flex-1 bg-gray-900 relative flex flex-col min-w-0">
+        {/* Preview */}
+        <div className="flex-1 bg-gray-900 relative flex flex-col min-w-0 min-h-0">
           {/* Preview Header */}
           <div className="h-10 border-b border-gray-700 flex items-center justify-between px-4 bg-gray-800/30">
             <span className="text-xs font-semibold text-gray-400 uppercase">Preview</span>
@@ -652,8 +657,10 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
           </div>
 
           {/* Preview Area */}
-          <div className="flex-1 overflow-auto flex items-center justify-center p-8 bg-[url('/grid-pattern.png')] bg-repeat">
-            {isProcessing ? (
+          <div className={`flex-1 min-h-0 overflow-auto flex items-center justify-center ${isPortrait ? 'p-3' : 'p-8'} bg-[url('/grid-pattern.png')] bg-repeat`}>
+            {previewOnCanvas && isCanvasCovered ? (
+              <CanvasPreview />
+            ) : isProcessing ? (
               <div className="flex items-center gap-2 text-gray-400 text-sm">
                 <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
                 Rendering...
