@@ -115,7 +115,6 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   const [suggestCount, setSuggestCount] = useState<number>(8);
   const [isSuggesting, setIsSuggesting] = useState<boolean>(false);
   const [preferDistinctColors, setPreferDistinctColors] = useState<boolean>(true);
-  const [hasSemiTransparent, setHasSemiTransparent] = useState<boolean>(false);
   const [autoUpdate, setAutoUpdate] = useState<boolean>(true);
   const [colorStats, setColorStats] = useState<Map<string, { count: number, percent: number }>>(new Map());
   const [hoveredColor, setHoveredColor] = useState<string | null>(null);
@@ -509,9 +508,6 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
       ctx.drawImage(img, 0, 0);
       const imageData = ctx.getImageData(0, 0, img.width, img.height);
 
-      // Check for semi-transparent pixels
-      setHasSemiTransparent(checkForSemiTransparentPixels(imageData));
-
       const palette = getPalette();
 
       // Use explicitly set target dimensions (aspect ratio maintained by UI handlers)
@@ -726,17 +722,6 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   const handleHeightReset = () => {
     setTargetHeight(originalHeight);
     setTargetWidth(originalWidth);
-  };
-
-  const checkForSemiTransparentPixels = (imageData: ImageData): boolean => {
-    const data = imageData.data;
-    for (let i = 3; i < data.length; i += 4) {
-      const alpha = data[i];
-      if (alpha > 0 && alpha < 255) {
-        return true;
-      }
-    }
-    return false;
   };
 
   const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
@@ -1263,16 +1248,6 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                 </select>
               </div>
             </div>
-
-            {hasSemiTransparent && (
-              <div className="bg-yellow-900/30 border border-yellow-700 rounded p-3 flex gap-3">
-                <div className="text-yellow-500 text-xl flex-shrink-0">⚠️</div>
-                <div className="text-xs text-yellow-300">
-                  <p className="font-semibold mb-1">Semi-transparent pixels detected</p>
-                  <p>Apply a transparency mask first for better results</p>
-                </div>
-              </div>
-            )}
 
             {/* Palette */}
             <div className="space-y-2">

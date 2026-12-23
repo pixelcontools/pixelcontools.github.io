@@ -17,6 +17,7 @@
 - **Draw** opens with an empty "Edits" layer on top of the original. Fill, Eyedropper, Select by color, Replace, Outline, Copy and Lock transparency follow the visible picture, so they work from that layer.
 - **Pixelator palette options** are now Preset, Custom, Auto (from image) and Original colors. Auto is the old K-Means checkbox from "No Recoloring", and now works with dithering. Suggest Colors is now "Find missing colors". Custom's tools are grouped into "Add colors" and "Clean up". Old settings and profiles carry over.
 - Pixelator profiles now remember the palette option.
+- Pixelator no longer warns about semi-transparent pixels.
 
 ### Improved
 - Agent workflow documentation: added pre/post-edit checklist to `copilot-instructions.md`
