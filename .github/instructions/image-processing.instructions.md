@@ -52,6 +52,7 @@ Runs in a Web Worker for non-blocking processing:
 - Every change is `begin()` → draw → `finish()`. `begin()` returns why the layer can't be edited (locked, hidden) or `''`. `revert()` undoes everything since the last `finish()`; live previews call it before each redraw.
 - Write pixels with `put()` (respects selection and lock) or `set()` (does not). Never write to a layer's array directly, or undo and the flattened picture miss it.
 - Pixels are RGBA words and are saved with `encodePngExact()`. Don't pass results through a canvas: that changes translucent colors.
+- Draw anything that sits on top of the picture in the overlay SVG, in image pixels, like `drawGrid()`. Repeating CSS backgrounds are rounded per tile and drift; a separate canvas gets rounded on its own.
 
 ## Export Pipeline
 

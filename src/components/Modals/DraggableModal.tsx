@@ -261,11 +261,11 @@ const MobileOrDraggable: React.FC<{
         >
           {/* Header — not draggable */}
           <div className="flex items-center justify-between px-3 py-2 bg-canvas-bg border-b border-border select-none flex-shrink-0">
-            <h3 className="text-sm font-semibold text-gray-200">{title}</h3>
+            <h3 className="min-w-0 truncate text-sm font-semibold text-gray-200" title={title}>{title}</h3>
             <button
               id={modalId ? `${modalId}-close` : undefined}
               onClick={onClose}
-              className="text-gray-400 hover:text-white focus:outline-none p-1 rounded hover:bg-gray-700 transition-colors"
+              className="flex-shrink-0 text-gray-400 hover:text-white focus:outline-none p-1 rounded hover:bg-gray-700 transition-colors"
               aria-label={`Close ${title}`}
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -310,11 +310,11 @@ const MobileOrDraggable: React.FC<{
           dragStartRef.current = { x: e.clientX, y: e.clientY };
         }}
       >
-        <h3 className="text-sm font-semibold text-gray-200">{title}</h3>
+        <h3 className="min-w-0 truncate text-sm font-semibold text-gray-200" title={title}>{title}</h3>
         <button
           id={modalId ? `${modalId}-close` : undefined}
           onClick={onClose}
-          className="text-gray-400 hover:text-white focus:outline-none p-1 rounded hover:bg-gray-700 transition-colors"
+          className="flex-shrink-0 text-gray-400 hover:text-white focus:outline-none p-1 rounded hover:bg-gray-700 transition-colors"
           aria-label={`Close ${title}`}
         >
           <svg

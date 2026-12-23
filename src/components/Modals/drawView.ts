@@ -161,9 +161,9 @@ function zoomSurface(view: HTMLElement, sheet: HTMLElement, width: number, heigh
       const y = clientY ?? bounds.top + view.clientHeight / 2;
       const px = anchor?.px ?? (x - old.left) / zoom, py = anchor?.py ?? (y - old.top) / zoom;
       zoom = Math.min(96, Math.max(Math.min(0.125, view.clientWidth / width, view.clientHeight / height), next));
-      sheet.style.width = width * zoom + 'px';
-      sheet.style.height = height * zoom + 'px';
-      sheet.style.setProperty('--pixel', zoom + 'px');
+      // Whole sizes: browsers round fractional ones differently for a picture and an overlay.
+      sheet.style.width = Math.max(1, Math.round(width * zoom)) + 'px';
+      sheet.style.height = Math.max(1, Math.round(height * zoom)) + 'px';
       onZoom(zoom);
       const rect = sheet.getBoundingClientRect();
       view.scrollLeft += rect.left + px * zoom - x;
@@ -231,11 +231,6 @@ const STYLE = `
 .pe-root .pe-sheet { margin: auto; flex: none; position: relative; box-shadow: 0 1px 9px rgba(0,0,0,.4); isolation: isolate; }
 .pe-root .pe-sheet canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; image-rendering: pixelated; }
 .pe-root canvas.pe-checker { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
-.pe-root .pe-grid::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background-image: linear-gradient(to right, rgba(0,0,0,.3) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,.3) 1px, transparent 1px);
-  background-size: var(--pixel) var(--pixel);
-}
 .pe-root .pe-status { font-size: 12px; color: var(--sub); font-variant-numeric: tabular-nums; border-top: 1px solid var(--edge); }
 .pe-root .pe-zoom { min-width: 46px; text-align: center; }
 .pe-root .pe-colors { flex-wrap: wrap; border-top: 1px solid var(--edge); }
@@ -372,6 +367,7 @@ const STYLE = `
 .pe-root .pe-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--edge); }
 .pe-root .pe-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .pe-root .pe-overlay path { fill: none; vector-effect: non-scaling-stroke; stroke-width: 1; stroke: #fff; }
+.pe-root .pe-overlay .pe-lines { fill: rgba(0,0,0,.3); stroke: none; }
 .pe-root .pe-overlay .pe-ants { stroke: #000; stroke-dasharray: 4 4; }
 .pe-root .pe-overlay .pe-ants.pe-march { animation: pe-march .6s linear infinite; }
 @keyframes pe-march { to { stroke-dashoffset: 8; } }
@@ -492,7 +488,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
         <canvas class="pe-tint" aria-hidden="true" hidden></canvas>
         <canvas class="pe-highlight" aria-hidden="true"></canvas>
         <svg class="pe-overlay" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
-          <path class="pe-stamp" shape-rendering="crispEdges"/><path class="pe-edge"/><path class="pe-ants"/><path class="pe-guide"/><path class="pe-guide pe-ants"/>
+          <path class="pe-lines" shape-rendering="crispEdges"/><path class="pe-stamp" shape-rendering="crispEdges"/><path class="pe-edge"/><path class="pe-ants"/><path class="pe-guide"/><path class="pe-guide pe-ants"/>
         </svg>
       </div>
     </div>
@@ -1027,7 +1023,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
 
   // ── Zoom, pan and gestures ────────────────────────────────────────────
   const surface = zoomSurface(view, sheet, width, height, zoom => {
-    sheet.classList.toggle('pe-grid', zoom >= 8 && gridBtn.getAttribute('aria-pressed') === 'true');
+    queueGrid();
     get('.pe-zoom').textContent = Math.round(zoom * 100) + '%';
   });
   const scale = (next: number, x?: number, y?: number, anchor?: { px: number; py: number }) => {
@@ -1038,11 +1034,39 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   get('.pe-fit').onclick = () => surface.fit();
   gridBtn.onclick = () => {
     gridBtn.setAttribute('aria-pressed', String(gridBtn.getAttribute('aria-pressed') !== 'true'));
-    sheet.classList.toggle('pe-grid', surface.zoom >= 8 && gridBtn.getAttribute('aria-pressed') === 'true');
+    queueGrid();
   };
+
+  // The grid is drawn in the overlay, in image pixels, so it always lands on the
+  // picture's own edges. A repeating CSS background rounds every tile to a screen
+  // pixel, and that error adds up along the image. Only visible lines are drawn.
+  const lines = get<SVGPathElement>('.pe-lines');
+  let gridFrame = 0;
+  function queueGrid() {
+    if (!gridFrame) gridFrame = requestAnimationFrame(drawGrid);
+  }
+  function drawGrid() {
+    cancelAnimationFrame(gridFrame);
+    gridFrame = 0;
+    if (surface.zoom < 8 || gridBtn.getAttribute('aria-pressed') !== 'true') return lines.setAttribute('d', '');
+    const seen = view.getBoundingClientRect(), rect = canvas.getBoundingClientRect();
+    const sx = rect.width / width, sy = rect.height / height;
+    const x0 = Math.max(0, Math.floor((seen.left - rect.left) / sx)), x1 = Math.min(width, Math.ceil((seen.right - rect.left) / sx));
+    const y0 = Math.max(0, Math.floor((seen.top - rect.top) / sy)), y1 = Math.min(height, Math.ceil((seen.bottom - rect.top) / sy));
+    // Whole screen pixels, plus a hair so rounding never drops a line.
+    const dpr = window.devicePixelRatio || 1, thick = (Math.max(1, Math.floor(dpr)) + 0.004) / dpr;
+    const parts: string[] = [];
+    for (let x = x0; x < x1; x++) parts.push(`M${x} ${y0}h${thick / sx}V${y1}h${-thick / sx}z`);
+    for (let y = y0; y < y1; y++) parts.push(`M${x0} ${y}H${x1}v${thick / sy}H${x0}z`);
+    lines.setAttribute('d', parts.join(''));
+  }
+  view.addEventListener('scroll', queueGrid);
+  window.addEventListener('resize', queueGrid);
+  cleanups.push(() => { cancelAnimationFrame(gridFrame); window.removeEventListener('resize', queueGrid); });
 
   const viewResize = new ResizeObserver(() => {
     if (surface.fitting && !stroke && !compose && view.clientHeight) surface.fit();
+    drawGrid();
   });
   viewResize.observe(view);
   cleanups.push(() => viewResize.disconnect());

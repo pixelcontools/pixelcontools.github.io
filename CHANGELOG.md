@@ -19,6 +19,8 @@
 - Corrected store-patterns docs to reflect `useAutoHistory` auto-push behavior
 
 ### Fixed
+- **Draw:** the pixel grid now lines up with the pixels at every zoom level. It used to drift away from the top-left corner, most visibly on large images.
+- A long layer name no longer pushes a dialog's close button off the screen.
 - Pixelator: editing a K-Means color no longer empties the Custom palette, and removing one works. Prune and Remove also work on base colors. Replacing an existing Custom palette asks first.
 - Pixelator: the same image and settings always give the same Auto colors.
 - Pixelator: Find missing colors works with an empty palette, the swatch menu stays on screen, and resetting settings selects the default preset.
