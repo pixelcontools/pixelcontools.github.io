@@ -25,6 +25,7 @@
 - Corrected store-patterns docs to reflect `useAutoHistory` auto-push behavior
 
 ### Fixed
+- **Pixelator:** the Eyedropper and Gradient Picker always take colors from the original image. With "View current pixelation" on, they took them from the pixelated one. Turning it on or off also keeps the line you drew.
 - **Flip / Rotate, Text and Shape on phones:** "Preview on canvas" now shows the canvas inside the dialog, which covers the real one. Text and Shape also show their preview again; it was cut off.
 - **Draw:** the pixel grid now lines up with the pixels at every zoom level. It used to drift away from the top-left corner, most visibly on large images.
 - A long layer name no longer pushes a dialog's close button off the screen.

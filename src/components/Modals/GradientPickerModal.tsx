@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useLoadedImage } from '../../hooks/useLoadedImage';
 
 interface GradientPickerModalProps {
   isOpen: boolean;
@@ -30,12 +31,9 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [previewPixelation, setPreviewPixelation] = useState(false);
 
-  // Prevents zoom/pan reset when toggling "View current pixelation".
-  const imgLoadedOnceRef = useRef(false);
-  const autoFitDoneRef = useRef(false);
-  // Previous image natural size — used to scale zoom when switching between
-  // original and pixelated (which may have different pixel dimensions).
-  const prevImgSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+  // "View current pixelation" only changes what is drawn. Colors, positions and
+  // zoom always belong to the original image.
+  const pixelatedImg = useLoadedImage(isOpen && previewPixelation ? pixelatedImageUrl : undefined);
 
   // Drag state
   const [isDragging, setIsDragging] = useState(false);
@@ -47,12 +45,9 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
   const [sampleCount, setSampleCount] = useState<number>(10);
   const [gradients, setGradients] = useState<{ raw: string[]; sampled: string[] }[]>([]);
 
-  // Pixel data cache — (re)built inside image onload to avoid race when toggling preview
+  // Pixel data cache of the original image
   const pixelDataRef = useRef<ImageData | null>(null);
   const pixelCanvasSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
-
-  // Load image
-  const activeUrl = previewPixelation && pixelatedImageUrl ? pixelatedImageUrl : imageDataUrl;
 
   // Reset state only when modal (re)opens
   useEffect(() => {
@@ -62,14 +57,12 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
       setDragStartImg(null);
       setDragEndImg(null);
       setPreviewPixelation(false);
-      imgLoadedOnceRef.current = false;
-      autoFitDoneRef.current = false;
-      prevImgSizeRef.current = { w: 0, h: 0 };
     }
   }, [isOpen]);
 
+  // Load the original image and reset the view
   useEffect(() => {
-    if (!isOpen || !activeUrl) return;
+    if (!isOpen || !imageDataUrl) return;
     let cancelled = false;
     const img = new Image();
     img.onload = () => {
@@ -87,34 +80,16 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
       imgRef.current = img;
       setImgSize({ w: img.naturalWidth, h: img.naturalHeight });
       setImgLoaded(true);
-      if (!imgLoadedOnceRef.current) {
-        // First load: reset zoom/pan; auto-fit will set the right zoom.
-        imgLoadedOnceRef.current = true;
-        prevImgSizeRef.current = { w: img.naturalWidth, h: img.naturalHeight };
-        setZoom(1);
-        setPan({ x: 0, y: 0 });
-      } else {
-        // Toggle: scale zoom so the image stays the same physical size on screen.
-        const ratio = prevImgSizeRef.current.w > 0
-          ? prevImgSizeRef.current.w / img.naturalWidth
-          : 1;
-        prevImgSizeRef.current = { w: img.naturalWidth, h: img.naturalHeight };
-        if (ratio !== 1) setZoom(prev => prev * ratio);
-      }
-      // Clear any in-progress drag when toggling preview
-      setDragStartImg(null);
-      setDragEndImg(null);
-      setRawGradient([]);
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
     };
-    img.src = activeUrl;
+    img.src = imageDataUrl;
     return () => { cancelled = true; };
-  }, [isOpen, activeUrl]);
+  }, [isOpen, imageDataUrl]);
 
-  // Auto-fit zoom — only on initial open, not on preview toggle
+  // Auto-fit zoom once the image has loaded
   useEffect(() => {
     if (!imgLoaded || !containerRef.current) return;
-    if (autoFitDoneRef.current) return;
-    autoFitDoneRef.current = true;
     const cw = containerRef.current.clientWidth - 40;
     const ch = containerRef.current.clientHeight - 40;
     if (cw <= 0 || ch <= 0 || imgSize.w <= 0 || imgSize.h <= 0) return;
@@ -259,7 +234,7 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
     }
     ctx.restore();
 
-    ctx.drawImage(img, ox, oy, drawW, drawH);
+    ctx.drawImage(pixelatedImg ?? img, ox, oy, drawW, drawH);
 
     // Draw drag line
     if (dragStartImg && dragEndImg) {
@@ -307,7 +282,7 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
 
       ctx.restore();
     }
-  }, [imgLoaded, imgSize, zoom, pan, getCanvasOffset, dragStartImg, dragEndImg]);
+  }, [imgLoaded, imgSize, zoom, pan, getCanvasOffset, dragStartImg, dragEndImg, pixelatedImg]);
 
   useEffect(() => { draw(); }, [draw]);
 
@@ -446,7 +421,7 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
           </div>
           <div className="flex items-center gap-4">
             {pixelatedImageUrl && (
-              <label className="flex items-center gap-1.5 cursor-pointer select-none" title="Show the pixelated result instead of the original. Sample colors that actually appear in the output.">
+              <label className="flex items-center gap-1.5 cursor-pointer select-none" title="Shows the pixelated result. Colors still come from the original.">
                 <input
                   type="checkbox"
                   checked={previewPixelation}

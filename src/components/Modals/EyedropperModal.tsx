@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useLoadedImage } from '../../hooks/useLoadedImage';
 
 interface EyedropperModalProps {
   isOpen: boolean;
@@ -30,41 +31,25 @@ const EyedropperModal: React.FC<EyedropperModalProps> = ({ isOpen, onClose, imag
   const [imgSize, setImgSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [previewPixelation, setPreviewPixelation] = useState(false);
 
-  // Tracks whether we have completed at least one load so we don't reset
-  // zoom/pan when toggling "View current pixelation".
-  const imgLoadedOnceRef = useRef(false);
-  const autoFitDoneRef = useRef(false);
-  // Previous image natural size — used to scale zoom when switching between
-  // original and pixelated (which may have different pixel dimensions).
-  const prevImgSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+  // "View current pixelation" only changes what is drawn. Colors, positions and
+  // zoom always belong to the original image.
+  const pixelatedImg = useLoadedImage(isOpen && previewPixelation ? pixelatedImageUrl : undefined);
 
-  // Load image once
-  // Cache the pixel data to avoid re-creating temp canvas on every mouse move.
-  // Built inside the image onload callback (below) to avoid a race condition
-  // when toggling Preview Pixelation: if we used [imgLoaded, activeUrl] deps,
-  // the cache effect could fire before imgRef.current is updated to the new image,
-  // resulting in stale dimensions and the eyedropper reading top-left corner pixels
-  // (often #FFFFFF for sky/background) instead of where the user clicked.
+  // Pixel data cache of the original image, so mouse moves don't re-read it
   const pixelDataRef = useRef<ImageData | null>(null);
   const pixelCanvasSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
-
-  // Load image — also (re)builds the pixel cache atomically.
-  // Active image URL: switches between original and pixelated preview
-  const activeUrl = previewPixelation && pixelatedImageUrl ? pixelatedImageUrl : imageDataUrl;
 
   // Reset picked colors only when modal is (re)opened
   useEffect(() => {
     if (isOpen) {
       setPickedColors([]);
       setPreviewPixelation(false);
-      imgLoadedOnceRef.current = false;
-      autoFitDoneRef.current = false;
-      prevImgSizeRef.current = { w: 0, h: 0 };
     }
   }, [isOpen]);
 
+  // Load the original image and reset the view
   useEffect(() => {
-    if (!isOpen || !activeUrl) return;
+    if (!isOpen || !imageDataUrl) return;
     let cancelled = false;
     const img = new Image();
     img.onload = () => {
@@ -83,31 +68,16 @@ const EyedropperModal: React.FC<EyedropperModalProps> = ({ isOpen, onClose, imag
       imgRef.current = img;
       setImgSize({ w: img.naturalWidth, h: img.naturalHeight });
       setImgLoaded(true);
-      if (!imgLoadedOnceRef.current) {
-        // First load: reset zoom/pan and auto-fit will handle zoom.
-        imgLoadedOnceRef.current = true;
-        prevImgSizeRef.current = { w: img.naturalWidth, h: img.naturalHeight };
-        setZoom(1);
-        setPan({ x: 0, y: 0 });
-      } else {
-        // Toggle: scale zoom so the image stays the same physical size on screen.
-        // e.g. original=300px → pixelated=128px: zoom *= 300/128 ≈ 2.34
-        const ratio = prevImgSizeRef.current.w > 0
-          ? prevImgSizeRef.current.w / img.naturalWidth
-          : 1;
-        prevImgSizeRef.current = { w: img.naturalWidth, h: img.naturalHeight };
-        if (ratio !== 1) setZoom(prev => prev * ratio);
-      }
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
     };
-    img.src = activeUrl;
+    img.src = imageDataUrl;
     return () => { cancelled = true; };
-  }, [isOpen, activeUrl]);
+  }, [isOpen, imageDataUrl]);
 
-  // Auto-fit zoom — only on initial open, not on preview toggle
+  // Auto-fit zoom once the image has loaded
   useEffect(() => {
     if (!imgLoaded || !containerRef.current) return;
-    if (autoFitDoneRef.current) return;
-    autoFitDoneRef.current = true;
     const cw = containerRef.current.clientWidth - 40;
     const ch = containerRef.current.clientHeight - 40;
     if (cw <= 0 || ch <= 0 || imgSize.w <= 0 || imgSize.h <= 0) return;
@@ -162,8 +132,8 @@ const EyedropperModal: React.FC<EyedropperModalProps> = ({ isOpen, onClose, imag
     ctx.restore();
 
     // Draw image
-    ctx.drawImage(img, ox, oy, drawW, drawH);
-  }, [imgLoaded, imgSize, zoom, pan]);
+    ctx.drawImage(pixelatedImg ?? img, ox, oy, drawW, drawH);
+  }, [imgLoaded, imgSize, zoom, pan, pixelatedImg]);
 
   useEffect(() => {
     draw();
@@ -283,7 +253,7 @@ const EyedropperModal: React.FC<EyedropperModalProps> = ({ isOpen, onClose, imag
           </div>
           <div className="flex items-center gap-4">
             {pixelatedImageUrl && (
-              <label className="flex items-center gap-1.5 cursor-pointer select-none" title="Show the pixelated result instead of the original. Pick colors that actually appear in the output.">
+              <label className="flex items-center gap-1.5 cursor-pointer select-none" title="Shows the pixelated result. Colors still come from the original.">
                 <input
                   type="checkbox"
                   checked={previewPixelation}
