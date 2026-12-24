@@ -1,6 +1,6 @@
 ---
 description: "Use when working on image processing, color manipulation, transparency masking, background removal, pixelation, or PNG export. Covers color preservation pipeline and worker communication."
-applyTo: "src/utils/imageProcessing.ts, src/utils/textRasterizer.ts, src/utils/shapeRasterizer.ts, src/utils/projectSerializer.ts, src/workers/**, src/components/Modals/PixelatorModal.tsx, src/utils/draw*.ts, src/components/Modals/draw*.ts, src/components/Modals/DrawModal.tsx, src/components/Modals/BgRemovalModal.tsx, src/components/Modals/TransparencyMaskModal.tsx"
+applyTo: "src/utils/imageProcessing.ts, src/utils/textRasterizer.ts, src/utils/shapeRasterizer.ts, src/utils/projectSerializer.ts, src/utils/alphaMask.ts, src/utils/penPath.ts, src/workers/**, src/components/Modals/PixelatorModal.tsx, src/utils/draw*.ts, src/components/Modals/draw*.ts, src/components/Modals/DrawModal.tsx, src/components/Modals/BgRemovalModal.tsx, src/components/Modals/TransparencyMaskModal.tsx"
 ---
 
 # Image Processing Rules
@@ -67,10 +67,25 @@ Runs in a Web Worker for non-blocking processing:
 
 ## Background Removal
 
-- Uses `@imgly/background-removal` (ONNX model loaded from CDN)
-- Process: Load image → pass to library → receive mask → apply to layer
-- Heavy operation — show progress UI, handle errors gracefully
-- Model files are ~40MB, loaded on first use
+See `.github/decisions/0003-bg-removal-alpha-mask.md`.
+
+- `BgRemovalModal` decodes the layer once into RGBA and edits only a `Uint8Array` alpha mask
+  (`utils/alphaMask.ts`). Never re-encode per edit; the PNG is encoded once, on Apply.
+- Undo entries hold the mask region an edit overwrote (plus pen state, or the whole color
+  buffer for the corner-fill heatmap). Cap: 30 steps and 160 MB. Push an entry only when an edit
+  actually produced a change.
+- AI: `@imgly/background-removal` (ONNX; ~40 MB model from its CDN on first use). Pass raw RGBA
+  in and ask for raw RGBA out (`image/x-rgba8;width=W;height=H`); this skips the library's
+  `OffscreenCanvas.convertToBlob` path, which older Safari lacks. Use only the returned alpha.
+  `vite.config.ts` aliases `onnxruntime-web` to the slim ORT builds; never mark it external.
+- Crisp edges (default): keep the original alpha where AI alpha >= threshold, else 0. Colors are
+  never modified. Soft mode: min(original, AI).
+- Flood fills (`floodFill`) compare R, G, B **and** alpha.
+- Restore (brush, lasso) restores the original alpha, not 255.
+- The lasso preview uses an SVG with a non-scaling 1 px stroke. The selection stays in image coordinates for mask rasterization.
+- Pen tool (`utils/penPath.ts`): closed bezier paths, each Keep-inside or Erase-inside. While
+  paths exist the mask is derived from `penBaseRef` + paths; leaving the pen tool bakes them.
+  Anti-alias off thresholds path coverage at 50%.
 
 ## Key Functions in `imageProcessing.ts`
 
@@ -78,3 +93,7 @@ Runs in a Web Worker for non-blocking processing:
 - `compositeLayersToBlob()` — Full export pipeline
 - `applyTransparencyMask()` — Applies mask to layer alpha channel
 - `extractColorPalette()` — Gets unique colors from image data
+
+`utils/alphaMask.ts`: `floodFill`, `combineAiAlpha`, `compositePreview`, `polygonCoverage`, region
+read/write/diff helpers. `utils/penPath.ts`: segment math, `dragSegment` (Inkscape-style bend),
+hit tests, `rasterizePaths`, `applyPathCoverage`.

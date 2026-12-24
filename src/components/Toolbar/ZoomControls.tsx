@@ -1,4 +1,5 @@
 import useCompositorStore from '../../store/compositorStore';
+import { ZOOM_PRESETS, fitZoomForCanvasArea, formatZoom, zoomInStep, zoomOutStep } from '../../utils/zoom';
 
 /**
  * Zoom controls component
@@ -9,41 +10,7 @@ function ZoomControls() {
   const canvas = useCompositorStore((state) => state.project.canvas);
   const setViewport = useCompositorStore((state) => state.setViewport);
 
-  const ZOOM_LEVELS = [25, 33, 50, 66, 75, 100, 125, 150, 200, 400, 800, 1600, 3200];
-
-  const calculateFitZoom = (): number => {
-    // Find the canvas container element
-    const container = document.querySelector('[data-region="canvas"]');
-    if (!container) {
-      return 100; // Fallback to 100%
-    }
-
-    const containerWidth = container.clientWidth;
-    const containerHeight = container.clientHeight;
-
-    if (containerWidth <= 0 || containerHeight <= 0) {
-      return 100;
-    }
-
-    if (canvas.width <= 0 || canvas.height <= 0) {
-      return 100;
-    }
-
-    const scaleX = containerWidth / canvas.width;
-    const scaleY = containerHeight / canvas.height;
-
-    const fitZoom = Math.min(scaleX, scaleY) * 100;
-    // Snap to a preset zoom level, then go one level smaller for better visibility
-    const nearestZoom = ZOOM_LEVELS.reduce((prev, curr) =>
-      Math.abs(curr - fitZoom) < Math.abs(prev - fitZoom) ? curr : prev
-    );
-    
-    // Find the index of nearest zoom and go one level smaller for better visibility
-    const nearestIndex = ZOOM_LEVELS.indexOf(nearestZoom);
-    const resetZoom = nearestIndex > 0 ? ZOOM_LEVELS[nearestIndex - 1] : nearestZoom;
-
-    return resetZoom;
-  };
+  const ZOOM_LEVELS = ZOOM_PRESETS;
 
   const handleZoom = (zoomLevel: number) => {
     // console.log(`[DEBUG] Zoom level changed to ${zoomLevel}%`);
@@ -51,19 +18,15 @@ function ZoomControls() {
   };
 
   const handleZoomIn = () => {
-    const currentZoom = viewport.zoom;
-    const nextZoom = ZOOM_LEVELS.find((z) => z > currentZoom) || ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
-    handleZoom(nextZoom);
+    handleZoom(zoomInStep(viewport.zoom));
   };
 
   const handleZoomOut = () => {
-    const currentZoom = viewport.zoom;
-    const nextZoom = [...ZOOM_LEVELS].reverse().find((z) => z < currentZoom) || ZOOM_LEVELS[0];
-    handleZoom(nextZoom);
+    handleZoom(zoomOutStep(viewport.zoom));
   };
 
   const handleResetZoom = () => {
-    const fitZoom = calculateFitZoom();
+    const fitZoom = fitZoomForCanvasArea(canvas.width, canvas.height);
     setViewport({ zoom: fitZoom, panX: 0, panY: 0 });
   };
 
@@ -84,9 +47,9 @@ function ZoomControls() {
           id="btn-zoom-level"
           className="px-3 py-1 text-sm font-medium text-gray-300 hover:text-white bg-panel-bg hover:bg-gray-700 rounded transition-colors min-w-16 text-right"
           title="Click to select zoom level"
-          aria-label={`Current zoom: ${viewport.zoom}%`}
+          aria-label={`Current zoom: ${formatZoom(viewport.zoom)}%`}
         >
-          {viewport.zoom}%
+          {formatZoom(viewport.zoom)}%
         </button>
 
         {/* Dropdown menu */}

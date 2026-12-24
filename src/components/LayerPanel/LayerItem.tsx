@@ -343,7 +343,7 @@ function LayerItem({ layer, isSelected }: LayerItemProps) {
             id={`btn-layer-edit-text-${layer.id}`}
             onClick={(e) => {
               e.stopPropagation();
-              (window as any).openTextLayerModal?.(layer);
+              window.openTextLayerModal?.(layer);
             }}
             className="flex-1 px-1 py-1 text-xs bg-blue-700 hover:bg-blue-600 rounded transition-colors flex items-center justify-center"
             title="Edit text"
@@ -359,7 +359,7 @@ function LayerItem({ layer, isSelected }: LayerItemProps) {
             id={`btn-layer-edit-shape-${layer.id}`}
             onClick={(e) => {
               e.stopPropagation();
-              (window as any).openShapeModal?.(layer);
+              window.openShapeModal?.(layer);
             }}
             className="flex-1 px-1 py-1 text-xs bg-purple-700 hover:bg-purple-600 rounded transition-colors flex items-center justify-center"
             title="Edit shape"

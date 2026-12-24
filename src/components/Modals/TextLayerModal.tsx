@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import DraggableModal from './DraggableModal';
 import CanvasPreview from './CanvasPreview';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
 import { useCanvasCovered } from '../../hooks/useCanvasCovered';
+import { useStackedLayout } from '../../hooks/useIsMobile';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import { SYSTEM_FONTS, getAllFonts, preloadAllGoogleFonts } from '../../utils/fonts';
@@ -17,6 +17,8 @@ interface TextLayerModalProps {
 const CANVAS_PREVIEW_LAYER_ID = '__text_canvas_preview__';
 
 const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existingLayer }) => {
+  // On a portrait phone the preview goes on top and the controls scroll below it
+  const isStacked = useStackedLayout();
   const addLayer = useCompositorStore((state) => state.addLayer);
   const updateLayer = useCompositorStore((state) => state.updateLayer);
   const removeLayer = useCompositorStore((state) => state.removeLayer);
@@ -31,7 +33,6 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [fontSearch, setFontSearch] = useState<string>('');
   const [isFontDropdownOpen, setIsFontDropdownOpen] = useState<boolean>(false);
-  const isPortrait = usePortraitMode();
   const isCanvasCovered = useCanvasCovered();
   const [previewOnCanvas, setPreviewOnCanvas] = useState<boolean>(false);
   const [disableTransparency, setDisableTransparency] = useState<boolean>(true);
@@ -55,10 +56,10 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
       setColor(existingLayer.fontColor || '#FFCDD2');
       setTextAlign(existingLayer.textAlign || 'left');
       setDisableTransparency(existingLayer.disableTransparency || false);
-      setLineHeight((existingLayer as any).lineHeight || 1.2);
-      setLetterSpacing((existingLayer as any).letterSpacing || 0);
+      setLineHeight(existingLayer.lineHeight || 1.2);
+      setLetterSpacing(existingLayer.letterSpacing || 0);
       // Map legacy 'lighter' value to '300' for backward compatibility
-      const fw = (existingLayer as any).fontWeight || 'normal';
+      const fw = existingLayer.fontWeight || 'normal';
       setFontWeight(fw === 'lighter' ? '300' : fw);
       setPreviewX(existingLayer.x);
       setPreviewY(existingLayer.y);
@@ -79,6 +80,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
       return;
     }
     generatePreview();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [text, fontSize, fontFamily, color, textAlign, disableTransparency, lineHeight, letterSpacing, fontWeight, isOpen]);
   
   // Handle canvas preview
@@ -98,6 +100,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
     } else {
       removeCanvasPreview();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [previewOnCanvas, previewImage, text, previewX, previewY]);
 
   // Sync preview position from store (handles dragging on canvas)
@@ -125,6 +128,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
     if (!isOpen) {
       removeCanvasPreview();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [isOpen]);
   
   // Close dropdown when clicking outside
@@ -148,6 +152,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
     } else if (fontWeight === 'bold' && !weights.includes(700)) {
       setFontWeight('normal');
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [fontFamily]);
   
   const generatePreview = async () => {
@@ -269,7 +274,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
         disableTransparency,
         letterSpacing,
         fontWeight
-      } as any);
+      });
       
       // Use preview position if canvas preview is enabled or we're editing an existing layer
       // (preserves the layer's current position when editing without "Show on Canvas" active)
@@ -294,11 +299,11 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
           ...(lineHeight !== 1.2 && { lineHeight }),
           ...(letterSpacing !== 0 && { letterSpacing }),
           ...(fontWeight !== 'normal' && { fontWeight })
-        } as any);
+        });
       } else {
         // Create new layer
         const newLayer: Layer = {
-          id: crypto.randomUUID(),
+          id: `layer_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`, // crypto.randomUUID needs https
           name: `Text: ${text.substring(0, 20)}${text.length > 20 ? '...' : ''}`,
           imageData: result.dataUrl,
           x: layerX,
@@ -318,7 +323,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
           ...(lineHeight !== 1.2 && { lineHeight }),
           ...(letterSpacing !== 0 && { letterSpacing }),
           ...(fontWeight !== 'normal' && { fontWeight })
-        } as any;
+        };
         
         addLayer(newLayer);
       }
@@ -360,9 +365,9 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
       noPadding={true}
       modalId="modal-text-layer"
     >
-      <div className={`${isPortrait ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
-        {/* Controls */}
-        <div className={`${isPortrait ? 'border-t max-h-[55vh]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
+      <div className={`${isStacked ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
+        {/* Left: Controls (below the preview on a portrait phone) */}
+        <div className={`${isStacked ? 'border-t max-h-[55%]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
           <div className="overflow-y-auto flex-1 p-4 space-y-5">
             
             {/* Text Input */}
@@ -470,7 +475,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
                   <label className="text-[10px] text-gray-500 mb-1 block">Weight</label>
                   <select 
                     value={fontWeight}
-                    onChange={(e) => setFontWeight(e.target.value as any)}
+                    onChange={(e) => setFontWeight(e.target.value as typeof fontWeight)}
                     className="w-full px-2 py-1 bg-gray-900 border border-gray-600 rounded text-white text-sm"
                     disabled={isOnlyRegular}
                     title={isOnlyRegular ? 'This font only has one weight' : ''}
@@ -657,7 +662,7 @@ const TextLayerModal: React.FC<TextLayerModalProps> = ({ isOpen, onClose, existi
           </div>
 
           {/* Preview Area */}
-          <div className={`flex-1 min-h-0 overflow-auto flex items-center justify-center ${isPortrait ? 'p-3' : 'p-8'} bg-[url('/grid-pattern.png')] bg-repeat`}>
+          <div className={`flex-1 min-h-0 overflow-auto flex items-center justify-center ${isStacked ? 'p-3' : 'p-8'} bg-[url('/grid-pattern.png')] bg-repeat`}>
             {previewOnCanvas && isCanvasCovered ? (
               <CanvasPreview />
             ) : isProcessing ? (

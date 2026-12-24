@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useIsMobile } from '../../hooks/useIsMobile';
 
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
 
@@ -13,6 +13,8 @@ interface DraggableModalProps {
   fillViewport?: boolean;
   noPadding?: boolean;
   modalId?: string;
+  /** Extra buttons shown in the header, left of the close button (e.g. Apply on phones). */
+  headerActions?: React.ReactNode;
 }
 
 const DraggableModal: React.FC<DraggableModalProps> = ({
@@ -24,6 +26,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
   fillViewport = false,
   noPadding = false,
   modalId,
+  headerActions,
 }) => {
   const [position, setPosition] = useState(initialPosition);
   const [isDragging, setIsDragging] = useState(false);
@@ -115,7 +118,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [isDragging]);
+  }, [isDragging, size.width]);
 
   const handleResizeMouseDown = useCallback((direction: ResizeDirection) => (e: React.MouseEvent) => {
     e.preventDefault();
@@ -189,7 +192,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
       window.removeEventListener('mousemove', handleResizeMouseMove);
       window.removeEventListener('mouseup', handleResizeMouseUp);
     };
-  }, [isResizing]);
+  }, [isResizing, modalId]);
 
   if (!isOpen) return null;
 
@@ -209,6 +212,7 @@ const DraggableModal: React.FC<DraggableModalProps> = ({
       dragStartRef={dragStartRef}
       isResizing={isResizing}
       handleResizeMouseDown={handleResizeMouseDown}
+      headerActions={headerActions}
     >
       {typeof children === 'function' ? children(size) : children}
     </MobileOrDraggable>
@@ -234,49 +238,50 @@ const MobileOrDraggable: React.FC<{
   dragStartRef: React.MutableRefObject<{ x: number; y: number } | null>;
   isResizing: boolean;
   handleResizeMouseDown: (direction: ResizeDirection) => (e: React.MouseEvent) => void;
+  headerActions?: React.ReactNode;
   children: React.ReactNode;
 }> = ({
   modalId, title, onClose, position, size, noPadding, fillViewport,
-  setIsDragging, dragStartRef, handleResizeMouseDown, children,
+  setIsDragging, dragStartRef, handleResizeMouseDown, headerActions, children,
 }) => {
-  const isPortrait = usePortraitMode();
+  const isMobile = useIsMobile();
 
-  if (isPortrait || fillViewport) {
-    // Mobile: centered overlay with backdrop
+  if (isMobile || fillViewport) {
+    // Phone: a full-screen tool screen. Close on the left, then the title and any
+    // header actions (e.g. Apply), so the browser's own bars never hide them.
+    // Draw also fills the screen on a desktop, with Close on the right as usual.
     return createPortal(
-      <div className="fixed inset-0 z-[300] flex items-center justify-center">
-        {/* Backdrop */}
-        <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-        {/* Modal */}
-        <div
-          id={modalId}
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          data-region={modalId || 'modal'}
-          className="relative flex flex-col bg-panel-bg border border-border rounded-lg shadow-2xl overflow-hidden"
-          style={fillViewport
-            ? { width: '100vw', height: '100dvh', zIndex: 301, borderRadius: 0 }
-            : { width: '95vw', height: '90vh', maxWidth: '1200px', maxHeight: '95vh', zIndex: 301 }}
-        >
-          {/* Header — not draggable */}
-          <div className="flex items-center justify-between px-3 py-2 bg-canvas-bg border-b border-border select-none flex-shrink-0">
-            <h3 className="min-w-0 truncate text-sm font-semibold text-gray-200" title={title}>{title}</h3>
-            <button
-              id={modalId ? `${modalId}-close` : undefined}
-              onClick={onClose}
-              className="flex-shrink-0 text-gray-400 hover:text-white focus:outline-none p-1 rounded hover:bg-gray-700 transition-colors"
-              aria-label={`Close ${title}`}
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-          {/* Content */}
-          <div className={`${noPadding ? '' : 'p-4'} text-gray-300 ${noPadding ? 'overflow-hidden' : 'overflow-auto'} flex-1`}>
-            {children}
-          </div>
+      <div
+        id={modalId}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        data-region={modalId || 'modal'}
+        className="fixed inset-0 z-[300] flex flex-col bg-panel-bg"
+        style={{
+          paddingTop: 'env(safe-area-inset-top)',
+          paddingLeft: 'env(safe-area-inset-left)',
+          paddingRight: 'env(safe-area-inset-right)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+        }}
+      >
+        <div className={`flex items-center ${isMobile ? 'gap-1 pl-1 pr-2 h-12' : 'gap-2 px-3 py-1'} bg-canvas-bg border-b border-border select-none flex-shrink-0`}>
+          <button
+            id={modalId ? `${modalId}-close` : undefined}
+            onClick={onClose}
+            className={`${isMobile ? 'w-10 h-10' : 'w-8 h-8 order-last'} flex-shrink-0 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-gray-700 focus:outline-none transition-colors`}
+            aria-label={`Close ${title}`}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+          <h3 className="text-sm font-semibold text-gray-200 flex-1 min-w-0 truncate" title={title}>{title}</h3>
+          {headerActions}
+        </div>
+        {/* Content */}
+        <div className={`${noPadding ? '' : 'p-4'} text-gray-300 ${noPadding ? 'overflow-hidden' : 'overflow-auto'} flex-1 min-h-0`}>
+          {children}
         </div>
       </div>,
       document.body
@@ -311,6 +316,11 @@ const MobileOrDraggable: React.FC<{
         }}
       >
         <h3 className="min-w-0 truncate text-sm font-semibold text-gray-200" title={title}>{title}</h3>
+        {headerActions && (
+          <div className="ml-auto mr-2 flex items-center gap-2" onMouseDown={(e) => e.stopPropagation()}>
+            {headerActions}
+          </div>
+        )}
         <button
           id={modalId ? `${modalId}-close` : undefined}
           onClick={onClose}

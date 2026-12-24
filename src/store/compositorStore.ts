@@ -19,6 +19,7 @@ import {
 import { blobToDataUrl, dataUrlToBlob, compositeLayersToBlob } from '../utils/imageProcessing';
 import { rasterizeText } from '../utils/textRasterizer';
 import { withoutPreviewLayers } from '../utils/previewLayers';
+import { undoableState } from '../utils/undoableState';
 
 // Default project configuration
 const DEFAULT_PROJECT_DATA: ProjectData = {
@@ -61,6 +62,13 @@ const DEFAULT_PROJECT_DATA: ProjectData = {
     tags: [],
   },
 };
+
+/** The project without its viewport: undo/redo keeps the live viewport. */
+function withoutViewport(project: ProjectData): ProjectData {
+  const copy: Partial<ProjectData> = { ...project };
+  delete copy.viewport;
+  return copy as ProjectData;
+}
 
 const DEFAULT_HISTORY: HistoryState = {
   past: [],
@@ -117,6 +125,8 @@ interface CompositorStore extends AppState {
   startDraggingLayer: (layerId: string, startX: number, startY: number) => void;
   updateDragPosition: (currentX: number, currentY: number) => void;
   stopDraggingLayer: () => void;
+  /** End a drag without moving anything (e.g. a second finger turned it into a pinch). */
+  cancelDraggingLayer: () => void;
 
   // History operations
   pushHistory: () => void;
@@ -630,8 +640,7 @@ const useCompositorStore = create<CompositorStore>()(
           // Push history exactly once if layers moved
           if (layersActuallyMoved) {
             const currentState = useCompositorStore.getState();
-            const { viewport, ...projectWithoutViewport } = currentState.project;
-            const newPast = [...currentState.history.past, projectWithoutViewport as ProjectData];
+            const newPast = [...currentState.history.past, withoutViewport(currentState.project)];
             if (newPast.length > currentState.history.maxSteps) {
               newPast.shift();
             }
@@ -651,12 +660,23 @@ const useCompositorStore = create<CompositorStore>()(
         });
       },
 
+      cancelDraggingLayer: () => {
+        set((state) => ({
+          ui: {
+            ...state.ui,
+            isDraggingLayer: false,
+            dragLayerId: null,
+            dragOffsetX: 0,
+            dragOffsetY: 0,
+          },
+        }));
+      },
+
       // History operations
       pushHistory: () => {
         set((state) => {
           // Store project WITHOUT viewport - we'll preserve the current viewport during undo
-          const { viewport, ...projectWithoutViewport } = { ...state.project, layers: withoutPreviewLayers(state.project.layers) };
-          const newPast = [...state.history.past, projectWithoutViewport as ProjectData];
+          const newPast = [...state.history.past, withoutViewport({ ...state.project, layers: withoutPreviewLayers(state.project.layers) })];
           if (newPast.length > state.history.maxSteps) {
             newPast.shift();
           }
@@ -677,13 +697,17 @@ const useCompositorStore = create<CompositorStore>()(
           if (state.history.past.length === 0) return state;
 
           const newPast = [...state.history.past];
-          const previousProject = newPast.pop();
-          
-          if (!previousProject) return state;
+          let previousProject = newPast.pop();
+
+          // useAutoHistory records a change after it happens, so the newest entry
+          // is usually what is on screen already. Skip to one that looks different.
+          const current = undoableState(state.project);
+          while (previousProject && undoableState(previousProject) === current) previousProject = newPast.pop();
+
+          if (!previousProject) return state; // nothing earlier: keep the history as it is
 
           // Add current project to future, but strip viewport like we do in pushHistory
-          const { viewport, ...projectWithoutViewport } = { ...state.project, layers: withoutPreviewLayers(state.project.layers) };
-          const newFuture = [projectWithoutViewport as ProjectData, ...state.history.future];
+          const newFuture = [withoutViewport({ ...state.project, layers: withoutPreviewLayers(state.project.layers) }), ...state.history.future];
 
           return {
             project: {
@@ -692,7 +716,7 @@ const useCompositorStore = create<CompositorStore>()(
             },
             history: {
               ...state.history,
-              past: newPast,
+              past: [...newPast, previousProject], // still what a later change is undone to
               future: newFuture,
             },
             _lastHistoryPushAt: Date.now(), // Prevent useAutoHistory from pushing during undo
@@ -708,8 +732,7 @@ const useCompositorStore = create<CompositorStore>()(
           const nextProject = newFuture.shift();
           
           // Add current project to past, but strip viewport like we do in pushHistory
-          const { viewport, ...projectWithoutViewport } = { ...state.project, layers: withoutPreviewLayers(state.project.layers) };
-          const newPast = [...state.history.past, projectWithoutViewport as ProjectData];
+          const newPast = [...state.history.past, withoutViewport({ ...state.project, layers: withoutPreviewLayers(state.project.layers) })];
 
           if (!nextProject) return state;
 

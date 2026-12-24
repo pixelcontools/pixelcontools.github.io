@@ -19,8 +19,9 @@ export function renderCanvasContent(
 ) {
   // CRITICAL: Disable image smoothing
   ctx.imageSmoothingEnabled = false;
-  (ctx as any).webkitImageSmoothingEnabled = false;
-  (ctx as any).mozImageSmoothingEnabled = false;
+  const legacyCtx = ctx as CanvasRenderingContext2D & { webkitImageSmoothingEnabled?: boolean; mozImageSmoothingEnabled?: boolean };
+  legacyCtx.webkitImageSmoothingEnabled = false;
+  legacyCtx.mozImageSmoothingEnabled = false;
 
   // Clear canvas
   ctx.clearRect(0, 0, canvas.width, canvas.height);

@@ -5,6 +5,7 @@
 
 import { useEffect } from 'react';
 import useCompositorStore from '../store/compositorStore';
+import { CanvasConfig } from '../types/compositor.types';
 
 const STORAGE_KEY = 'pixelconnect-preferences';
 
@@ -88,7 +89,7 @@ export function useInitializePreferences(): void {
     }
     
     // Apply canvas border settings
-    const canvasUpdates: any = {};
+    const canvasUpdates: Partial<CanvasConfig> = {};
     if (preferences.canvasBorderColor !== undefined) {
       canvasUpdates.borderColor = preferences.canvasBorderColor;
     }

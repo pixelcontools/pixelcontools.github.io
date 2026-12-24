@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
 import { useLoadedImage } from '../../hooks/useLoadedImage';
+import { useStackedLayout } from '../../hooks/useIsMobile';
 
 interface GradientPickerModalProps {
   isOpen: boolean;
@@ -20,7 +20,8 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
-  const isPortrait = usePortraitMode();
+  // Stack panes on a portrait phone; a landscape phone keeps them side by side
+  const isStacked = useStackedLayout();
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
@@ -147,15 +148,15 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
   // Bresenham line: get all pixel coords between two image points
   const getLinePixels = useCallback((x0: number, y0: number, x1: number, y1: number): { x: number; y: number }[] => {
     const points: { x: number; y: number }[] = [];
-    let dx = Math.abs(x1 - x0);
-    let dy = Math.abs(y1 - y0);
+    const dx = Math.abs(x1 - x0);
+    const dy = Math.abs(y1 - y0);
     const sx = x0 < x1 ? 1 : -1;
     const sy = y0 < y1 ? 1 : -1;
     let err = dx - dy;
     let cx = x0;
     let cy = y0;
 
-    while (true) {
+    for (;;) {
       points.push({ x: cx, y: cy });
       if (cx === x1 && cy === y1) break;
       const e2 = 2 * err;
@@ -282,6 +283,7 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
 
       ctx.restore();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- imgSize and pan are listed so a pan or resize recreates the callback and redraws
   }, [imgLoaded, imgSize, zoom, pan, getCanvasOffset, dragStartImg, dragEndImg, pixelatedImg]);
 
   useEffect(() => { draw(); }, [draw]);
@@ -439,7 +441,7 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
         </div>
 
         {/* Body */}
-        <div className={`${isPortrait ? 'flex flex-col' : 'flex'} flex-1 overflow-hidden`}>
+        <div className={`${isStacked ? 'flex flex-col' : 'flex'} flex-1 overflow-hidden`}>
           {/* Canvas area */}
           <div ref={containerRef} className="flex-1 relative overflow-hidden bg-gray-950 cursor-crosshair">
             <canvas
@@ -494,7 +496,7 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
           </div>
 
           {/* Right sidebar */}
-          <div className={`${isPortrait ? 'h-56 border-t w-full' : 'w-72 border-l'} border-gray-700 flex flex-col bg-gray-800 flex-shrink-0`}>
+          <div className={`${isStacked ? 'h-56 border-t w-full' : 'w-72 border-l'} border-gray-700 flex flex-col bg-gray-800 flex-shrink-0`}>
             <div className="px-3 py-2 border-b border-gray-700">
               <span className="text-xs font-semibold text-gray-400 uppercase">Gradient Builder</span>
             </div>
@@ -605,18 +607,18 @@ const GradientPickerModal: React.FC<GradientPickerModalProps> = ({ isOpen, onClo
             </div>
 
             {/* Footer */}
-            <div className={`${isPortrait ? 'flex items-center gap-2 p-2' : 'p-3 space-y-2'} border-t border-gray-700 flex-shrink-0`}>
+            <div className={`${isStacked ? 'flex items-center gap-2 p-2' : 'p-3 space-y-2'} border-t border-gray-700 flex-shrink-0`}>
               <button
                 onClick={handleSubmit}
                 disabled={gradients.length === 0 && currentSampled.length === 0}
-                className={`${isPortrait ? 'flex-1' : 'w-full'} px-3 py-2 bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-sm font-semibold rounded transition-colors`}
+                className={`${isStacked ? 'flex-1' : 'w-full'} px-3 py-2 bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-sm font-semibold rounded transition-colors`}
               >
                 Add to Palette
               </button>
               <button
                 onClick={() => { setGradients([]); handleClearCurrent(); }}
                 disabled={gradients.length === 0 && rawGradient.length === 0}
-                className={`${isPortrait ? 'flex-shrink-0' : 'w-full'} px-3 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed text-gray-300 text-xs rounded transition-colors`}
+                className={`${isStacked ? 'flex-shrink-0' : 'w-full'} px-3 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed text-gray-300 text-xs rounded transition-colors`}
               >
                 Clear All
               </button>

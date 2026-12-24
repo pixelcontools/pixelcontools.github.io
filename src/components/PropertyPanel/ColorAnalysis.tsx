@@ -84,6 +84,7 @@ function ColorAnalysis({ layer, layers }: { layer?: Layer; layers?: Layer[] }) {
       handleScrollRGB();
       return () => rgbContainer.removeEventListener('scroll', handleScrollRGB);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the scroll handler is re-attached only when the listed values change
   }, [colorsRGB]);
 
   useEffect(() => {
@@ -93,6 +94,7 @@ function ColorAnalysis({ layer, layers }: { layer?: Layer; layers?: Layer[] }) {
       handleScrollRGBA();
       return () => rgbaContainer.removeEventListener('scroll', handleScrollRGBA);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the scroll handler is re-attached only when the listed values change
   }, [colorsRGBA]);
 
       const analyzeColors = async (includeAlpha: boolean) => {

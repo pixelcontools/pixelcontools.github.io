@@ -36,7 +36,7 @@ function ShapeProperties({ layer }: ShapePropertiesProps) {
         x: layer.x - result.offsetX,
         y: layer.y - result.offsetY,
         shapeType: newType,
-      } as any);
+      });
     } catch (error) {
       console.error('Failed to update shape type:', error);
     }
@@ -60,7 +60,7 @@ function ShapeProperties({ layer }: ShapePropertiesProps) {
         x: layer.x - result.offsetX,
         y: layer.y - result.offsetY,
         shapeSize: newSize,
-      } as any);
+      });
     } catch (error) {
       console.error('Failed to update shape size:', error);
     }
@@ -84,7 +84,7 @@ function ShapeProperties({ layer }: ShapePropertiesProps) {
         x: layer.x - result.offsetX,
         y: layer.y - result.offsetY,
         shapeStretchX: newStretch,
-      } as any);
+      });
     } catch (error) {
       console.error('Failed to update shape stretch X:', error);
     }
@@ -108,7 +108,7 @@ function ShapeProperties({ layer }: ShapePropertiesProps) {
         x: layer.x - result.offsetY,
         y: layer.y - result.offsetY,
         shapeStretchY: newStretch,
-      } as any);
+      });
     } catch (error) {
       console.error('Failed to update shape stretch Y:', error);
     }
@@ -132,7 +132,7 @@ function ShapeProperties({ layer }: ShapePropertiesProps) {
         x: layer.x - result.offsetX,
         y: layer.y - result.offsetY,
         shapeColor: newColor,
-      } as any);
+      });
     } catch (error) {
       console.error('Failed to update shape color:', error);
     }
@@ -246,7 +246,7 @@ function ShapeProperties({ layer }: ShapePropertiesProps) {
       {/* Edit Button */}
       <button
         id="btn-edit-shape"
-        onClick={() => (window as any).openShapeModal?.(layer)}
+        onClick={() => window.openShapeModal?.(layer)}
         className="w-full px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-medium rounded transition-colors"
         aria-label="Edit shape in modal"
       >

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import DraggableModal from './DraggableModal';
 import CanvasPreview from './CanvasPreview';
 import useCompositorStore from '../../store/compositorStore';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useStackedLayout } from '../../hooks/useIsMobile';
 import { useCanvasCovered } from '../../hooks/useCanvasCovered';
 import { Layer } from '../../types/compositor.types';
 import { rotateAndFlipImage } from '../../utils/imageProcessing';
@@ -32,7 +32,7 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ onClose, layer }) => 
   const setLayerPreview = useCompositorStore((s) => s.setLayerPreview);
   const layerCount = useCompositorStore((s) => s.project.layers.length);
   const cropCanvasToLayers = useCompositorStore((s) => s.cropCanvasToLayers);
-  const isPortrait = usePortraitMode();
+  const isStacked = useStackedLayout();
   const isCanvasCovered = useCanvasCovered();
 
   const [rotation, setRotation] = useState<number>(0);
@@ -157,9 +157,9 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ onClose, layer }) => 
 
   return (
     <DraggableModal isOpen onClose={onClose} title="Flip / Rotate" noPadding={true} modalId="modal-flip-rotate">
-      <div className={`${isPortrait ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
+      <div className={`${isStacked ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
         {/* Controls */}
-        <div className={`${isPortrait ? 'border-t max-h-[50vh]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
+        <div className={`${isStacked ? 'border-t max-h-[55%]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
           <div className="overflow-y-auto flex-1 p-4 space-y-4">
             <div className="space-y-2">
               <label htmlFor="flip-rotate-degrees" className={heading}>Rotation</label>

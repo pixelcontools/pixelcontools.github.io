@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import DraggableModal from './DraggableModal';
 import CanvasPreview from './CanvasPreview';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
 import { useCanvasCovered } from '../../hooks/useCanvasCovered';
+import { useStackedLayout } from '../../hooks/useIsMobile';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import { rasterizeShape } from '../../utils/shapeRasterizer';
@@ -17,6 +17,8 @@ const CANVAS_PREVIEW_LAYER_ID = '__shape_canvas_preview__';
 const SHAPE_TYPES = ['rectangle', 'circle', 'triangle', 'hexagon', 'octagon', 'star'] as const;
 
 const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer }) => {
+  // On a portrait phone the preview goes on top and the controls scroll below it
+  const isStacked = useStackedLayout();
   const addLayer = useCompositorStore((state) => state.addLayer);
   const updateLayer = useCompositorStore((state) => state.updateLayer);
   const removeLayer = useCompositorStore((state) => state.removeLayer);
@@ -28,7 +30,6 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
   const [color, setColor] = useState<string>('#FFFFFF');
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const isPortrait = usePortraitMode();
   const isCanvasCovered = useCanvasCovered();
   const [previewOnCanvas, setPreviewOnCanvas] = useState<boolean>(true);
   const [previewX, setPreviewX] = useState<number>(0);
@@ -55,6 +56,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
   useEffect(() => {
     if (!isOpen) return;
     generatePreview();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [shapeType, size, stretchX, stretchY, color, isOpen]);
 
   // Handle canvas preview
@@ -74,6 +76,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
     } else {
       removeCanvasPreview();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [previewOnCanvas, previewImage, previewX, previewY]);
 
   // Sync preview position from store (handles dragging on canvas)
@@ -101,6 +104,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
     if (!isOpen) {
       removeCanvasPreview();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the listed inputs change; the helpers it calls read the latest state
   }, [isOpen]);
 
   const generatePreview = async () => {
@@ -227,11 +231,11 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
           shapeStretchY: stretchY,
           shapeColor: color,
           name: existingLayer.name,
-        } as any);
+        });
       } else {
         // Create new layer
         const newLayer: Layer = {
-          id: crypto.randomUUID(),
+          id: `layer_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`, // crypto.randomUUID needs https
           name: `Shape: ${shapeType}`,
           imageData: result.dataUrl,
           x: layerX,
@@ -247,7 +251,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
           shapeStretchX: stretchX,
           shapeStretchY: stretchY,
           shapeColor: color,
-        } as any;
+        };
 
         addLayer(newLayer);
       }
@@ -271,9 +275,9 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
       noPadding={true}
       modalId="modal-shape"
     >
-      <div className={`${isPortrait ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
-        {/* Controls */}
-        <div className={`${isPortrait ? 'border-t max-h-[55vh]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
+      <div className={`${isStacked ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
+        {/* Left: Controls (below the preview on a portrait phone) */}
+        <div className={`${isStacked ? 'border-t max-h-[55%]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden bg-gray-800`}>
           <div className="overflow-y-auto flex-1 p-4 space-y-4">
             
             {/* Shape Type Selection */}
@@ -490,7 +494,7 @@ const ShapeModal: React.FC<ShapeModalProps> = ({ isOpen, onClose, existingLayer 
           </div>
 
           {/* Preview Area */}
-          <div className={`flex-1 min-h-0 overflow-auto flex items-center justify-center ${isPortrait ? 'p-3' : 'p-8'} bg-[url('/grid-pattern.png')] bg-repeat`}>
+          <div className={`flex-1 min-h-0 overflow-auto flex items-center justify-center ${isStacked ? 'p-3' : 'p-8'} bg-[url('/grid-pattern.png')] bg-repeat`}>
             {previewOnCanvas && isCanvasCovered ? (
               <CanvasPreview />
             ) : isProcessing ? (

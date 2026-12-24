@@ -6,7 +6,7 @@ import { GEOPIXELS_PALETTE } from '../../utils/palettes';
 import GradientPickerModal from './GradientPickerModal';
 import GroupNoiseModal from './GroupNoiseModal';
 import SamplingMaskModal from './SamplingMaskModal';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useStackedLayout } from '../../hooks/useIsMobile';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
 import PixelatorWorker from '../../workers/pixelator.worker?worker';
@@ -76,12 +76,16 @@ const LEGACY_PRESETS: Record<string, string> = {
   wplace: 'WPlace All',
   'wplace-free': 'WPlace Free',
 };
+/** Saved Pixelator settings: free-form JSON kept in localStorage. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each value is checked before it is applied
+type PresetSettings = Record<string, any>;
 
 const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer }) => {
   const updateLayer = useCompositorStore((state) => state.updateLayer);
   const layers = useCompositorStore((state) => state.project.layers);
   const cropCanvasToLayers = useCompositorStore((state) => state.cropCanvasToLayers);
-  const isPortrait = usePortraitMode();
+  // Stack panes on a portrait phone; a landscape phone keeps them side by side
+  const isStacked = useStackedLayout();
 
   // State
   const [targetHeight, setTargetHeight] = useState<number>(128);
@@ -187,7 +191,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
 
   // Presets state
   const [isPresetsModalOpen, setIsPresetsModalOpen] = useState<boolean>(false);
-  const [presets, setPresets] = useState<{ name: string; settings: Record<string, any> }[]>([]);
+  const [presets, setPresets] = useState<{ name: string; settings: PresetSettings }[]>([]);
   const [presetName, setPresetName] = useState<string>('');
 
   const workerRef = useRef<Worker | null>(null);
@@ -202,7 +206,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   const debounceTimeRef = useRef<number>(750);
 
   /** Restore the palette choice from saved settings or a profile, old or new. */
-  const applySavedPalette = useCallback((s: Record<string, any>) => {
+  const applySavedPalette = useCallback((s: PresetSettings) => {
     if (s.selectedPreset != null) setSelectedPreset(s.selectedPreset);
     if (s.includeGeopixelsBase != null) setIncludeGeopixelsBase(s.includeGeopixelsBase);
     if (s.kmeansColors != null) setKmeansColors(s.kmeansColors);
@@ -289,6 +293,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     };
     workerRef.current = w;
     return w;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- calculateFitZoom reads refs; refitting only when the listed values change is intended
   }, [pinFitToScreen]);
 
   // Initialize Worker
@@ -931,7 +936,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   }, []);
 
   // ─── Preset management ─────────────────────────────────────────────
-  const getCurrentSettings = useCallback((): Record<string, any> => ({
+  const getCurrentSettings = useCallback((): PresetSettings => ({
     targetHeight, resamplingMethod, ditherMethod, ditherStrength,
     preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, preprocessSharpening, preprocessSharpeningStrength, bcsEnabled, paletteMode,
     kmeansColors, brightness, contrast, saturation, vibrance,
@@ -960,7 +965,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     setPresetName('');
   }, [getCurrentSettings, presets]);
 
-  const loadPreset = useCallback((settings: Record<string, any>) => {
+  const loadPreset = useCallback((settings: PresetSettings) => {
     if (settings.targetHeight != null) setTargetHeight(settings.targetHeight);
     if (settings.resamplingMethod) setResamplingMethod(settings.resamplingMethod);
     if (settings.ditherMethod) setDitherMethod(settings.ditherMethod);
@@ -1038,7 +1043,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   };
 
   // Before/After comparison slider handlers
-  const handleCompareMouseDown = useCallback((e: React.MouseEvent) => {
+  // Pointer Events, so the divider can be dragged with a finger too
+  const handleCompareMouseDown = useCallback((e: React.PointerEvent) => {
     isDraggingCompare.current = true;
     e.preventDefault();
   }, []);
@@ -1052,18 +1058,20 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   }, []);
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    const handleMouseMove = (e: PointerEvent) => {
       if (!isDraggingCompare.current) return;
       handleCompareMove(e.clientX);
     };
     const handleMouseUp = () => {
       isDraggingCompare.current = false;
     };
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('pointermove', handleMouseMove);
+    window.addEventListener('pointerup', handleMouseUp);
+    window.addEventListener('pointercancel', handleMouseUp);
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('pointermove', handleMouseMove);
+      window.removeEventListener('pointerup', handleMouseUp);
+      window.removeEventListener('pointercancel', handleMouseUp);
     };
   }, [handleCompareMove]);
 
@@ -1103,9 +1111,9 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
 
   return (
     <DraggableModal isOpen={isOpen} title="Pixelator" onClose={onClose} noPadding={true} modalId="modal-pixelator" children={() => (
-      <div className={`${isPortrait ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
+      <div className={`${isStacked ? 'flex flex-col-reverse' : 'flex'} text-gray-200 h-full w-full overflow-hidden`}>
         {/* Controls */}
-        <div className={`${isPortrait ? 'border-t max-h-[45vh]' : 'w-72 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden`}>
+        <div className={`${isStacked ? 'border-t max-h-[45vh]' : 'w-72 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden`}>
           {/* Scrollable content area */}
           <div className="overflow-y-auto flex-1 p-4 space-y-6 text-gray-200">
 
@@ -1218,7 +1226,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                 <label className="text-xs text-gray-500">Resampling</label>
                 <select
                   value={resamplingMethod}
-                  onChange={(e) => setResamplingMethod(e.target.value as any)}
+                  onChange={(e) => setResamplingMethod(e.target.value as typeof resamplingMethod)}
                   className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm"
                 >
                   <option value="nearest">Nearest Neighbor (Sharp)</option>
@@ -1844,7 +1852,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         </div>
                         <div>
                           <label className="text-xs text-gray-500">Algorithm</label>
-                          <select value={edgeDetectAlgorithm} onChange={(e) => { debounceTimeRef.current = 100; setEdgeDetectAlgorithm(e.target.value as any); }} className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm">
+                          <select value={edgeDetectAlgorithm} onChange={(e) => { debounceTimeRef.current = 100; setEdgeDetectAlgorithm(e.target.value as typeof edgeDetectAlgorithm); }} className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm">
                             <option value="sobel">Sobel (General Purpose)</option>
                             <option value="scharr">Scharr (Bold Edges)</option>
                             <option value="laplacian">Laplacian (Thin Lines)</option>
@@ -1988,8 +1996,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
         {/* Right: Preview */}
         <div className="flex-1 bg-gray-900 relative overflow-hidden flex flex-col">
           {/* Zoom Controls */}
-          <div className="flex items-center justify-between px-4 py-3 bg-gray-800/50 border-b border-gray-700 flex-shrink-0">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 bg-gray-800/50 border-b border-gray-700 shrink-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <span className="text-xs text-gray-400">Preview</span>
               <label className="flex items-center gap-1 cursor-pointer">
                 <input
@@ -2027,7 +2035,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                 </button>
               </div>
             </div>
-            <div className="flex space-x-2 items-center">
+            <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
               <button onClick={handleZoomOut} className="bg-gray-700 p-1 rounded hover:bg-gray-600 text-sm font-bold" title="Zoom out">−</button>
               <span className="bg-gray-700 px-2 py-1 rounded text-sm font-mono min-w-[50px] text-center">{Math.round(zoom * 100)}%</span>
               <button onClick={handleZoomIn} className="bg-gray-700 p-1 rounded hover:bg-gray-600 text-sm font-bold" title="Zoom in">+</button>
@@ -2039,8 +2047,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
           </div>
 
           {isProcessing && (
-            <div className="absolute top-14 right-4 z-20 pointer-events-none">
-              <div className="bg-gray-900/90 border border-gray-700 text-gray-200 text-xs px-3 py-1.5 rounded shadow-lg flex items-center gap-2">
+            <div className="relative z-20 pointer-events-none">
+              <div className="absolute top-2 right-4 bg-gray-900/90 border border-gray-700 text-gray-200 text-xs px-3 py-1.5 rounded shadow-lg flex items-center gap-2 whitespace-nowrap">
                 <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
                 Generating...
               </div>
@@ -2049,7 +2057,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
 
           <div
             ref={previewContainerRef}
-            className="flex-1 overflow-auto bg-gray-900"
+            className="relative flex-1 overflow-auto bg-gray-900"
             onMouseDown={handlePreviewMouseDown}
             onAuxClick={(e) => { if (e.button === 1) e.preventDefault(); }}
             onContextMenu={(e) => e.preventDefault()}
@@ -2070,8 +2078,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                     height: imageDimensions ? `${imageDimensions.height * zoom}px` : 'auto',
                     cursor: isDraggingCompare.current ? 'ew-resize' : undefined,
                   }}
-                  onMouseDown={(e) => {
-                    // Allow click-to-position on the container
+                  onPointerDown={(e) => {
+                    // Allow click-to-position on the container (a finger drag here still scrolls the preview)
                     if (e.target === compareContainerRef.current || (e.target as HTMLElement).closest('[data-compare-area]')) {
                       isDraggingCompare.current = true;
                       handleCompareMove(e.clientX);
@@ -2147,8 +2155,9 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         boxShadow: '0 0 4px rgba(0,0,0,0.7)',
                         cursor: 'ew-resize',
                         zIndex: 10,
+                        touchAction: 'none',
                       }}
-                      onMouseDown={handleCompareMouseDown}
+                      onPointerDown={handleCompareMouseDown}
                     >
                       {/* Slider handle */}
                       <div
@@ -2192,7 +2201,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                 </div>
               </div>
             ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-gray-500">
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center text-gray-500">
                 Click Execute to generate preview
               </div>
             )}

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import DraggableModal from './DraggableModal';
 import GeoPixelsUserPicker from './GeoPixelsUserPicker';
 import useCompositorStore from '../../store/compositorStore';
-import { usePortraitMode } from '../../hooks/usePortraitMode';
+import { useStackedLayout } from '../../hooks/useIsMobile';
 import { Layer } from '../../types/compositor.types';
 import {
   UserColors,
@@ -73,7 +73,7 @@ const Stat: React.FC<{ label: string; title?: string; children: React.ReactNode 
  */
 const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
   const projectName = useCompositorStore((state) => state.project.projectName);
-  const isPortrait = usePortraitMode();
+  const isStacked = useStackedLayout();
 
   const [image, setImage] = useState<ImageColors | null>(null);
   const [imageError, setImageError] = useState(false);
@@ -293,9 +293,9 @@ const OwnershipModal: React.FC<OwnershipModalProps> = ({ onClose, layer }) => {
 
   return (
     <DraggableModal isOpen onClose={onClose} title="Ownership" noPadding modalId="modal-ownership">
-      <div className={`flex h-full w-full overflow-hidden text-gray-200 ${isPortrait ? 'flex-col-reverse' : ''}`}>
+      <div className={`flex h-full w-full overflow-hidden text-gray-200 ${isStacked ? 'flex-col-reverse' : ''}`}>
         {/* Controls */}
-        <div className={`${isPortrait ? 'border-t h-[55%]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden`}>
+        <div className={`${isStacked ? 'border-t h-[55%]' : 'w-80 border-r'} border-gray-700 flex-shrink-0 flex flex-col overflow-hidden`}>
           <div className="flex-1 overflow-y-auto p-4 space-y-5">
             <GeoPixelsUserPicker
               label="Tick players to compare"

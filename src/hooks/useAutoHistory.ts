@@ -6,21 +6,7 @@
 
 import { useEffect, useRef } from 'react';
 import useCompositorStore from '../store/compositorStore';
-import { ProjectData } from '../types/compositor.types';
-import { withoutPreviewLayers } from '../utils/previewLayers';
-
-/**
- * The part of the project undo cares about: no viewport (navigation), no
- * timestamp, and no temporary editor previews
- */
-function undoableState(project: ProjectData): string {
-  return JSON.stringify({
-    ...project,
-    viewport: undefined,
-    modified: undefined,
-    layers: withoutPreviewLayers(project.layers),
-  });
-}
+import { undoableState } from '../utils/undoableState';
 
 export function useAutoHistory() {
   const project = useCompositorStore((state) => state.project);

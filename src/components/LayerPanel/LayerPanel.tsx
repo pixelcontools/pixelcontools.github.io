@@ -3,11 +3,18 @@ import useCompositorStore from '../../store/compositorStore';
 import LayerItem from './LayerItem';
 import CanvasSettings from '../PropertyPanel/CanvasSettings';
 
+interface LayerPanelProps {
+  /** Hide the "Layers" heading (the phone sheet shows its own). */
+  hideTitle?: boolean;
+  /** Phone sheet: start with the canvas settings collapsed so the list keeps its room. */
+  compact?: boolean;
+}
+
 /**
  * Layer panel component
  * Displays list of layers and layer management controls
  */
-function LayerPanel() {
+function LayerPanel({ hideTitle = false, compact = false }: LayerPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const project = useCompositorStore((state) => state.project);
   const selectedLayerIds = useCompositorStore((state) => state.selectedLayerIds);
@@ -111,7 +118,7 @@ function LayerPanel() {
     <div className="h-full flex flex-col bg-canvas-bg" data-region="layer-panel">
       {/* Header */}
       <div className="px-3 py-3 border-b border-border">
-        <h2 className="text-sm font-semibold text-gray-300 mb-3">Layers</h2>
+        {!hideTitle && <h2 className="text-sm font-semibold text-gray-300 mb-3">Layers</h2>}
 
         {/* Layer Panel Controls */}
         <div className="flex gap-1 flex-wrap">
@@ -150,7 +157,7 @@ function LayerPanel() {
 
           <button
             id="btn-create-text-layer"
-            onClick={() => (window as any).openTextLayerModal?.()}
+            onClick={() => window.openTextLayerModal?.()}
             className="flex-1 min-w-16 px-2 py-1 text-xs font-medium text-blue-400 hover:text-blue-300 bg-panel-bg hover:bg-blue-900 rounded transition-colors flex items-center justify-center gap-1"
             title="Create text layer"
             aria-label="Create text layer"
@@ -160,7 +167,7 @@ function LayerPanel() {
 
           <button
             id="btn-create-shape-layer"
-            onClick={() => (window as any).openShapeModal?.()}
+            onClick={() => window.openShapeModal?.()}
             className="flex-1 min-w-16 px-2 py-1 text-xs font-medium text-purple-400 hover:text-purple-300 bg-panel-bg hover:bg-purple-900 rounded transition-colors"
             title="Create shape layer"
             aria-label="Create shape layer"
@@ -210,7 +217,7 @@ function LayerPanel() {
 
       {/* Canvas Settings (moved from Property panel) */}
       <div className="border-t border-border px-3 py-2 bg-panel-bg">
-        <CanvasSettings />
+        <CanvasSettings defaultCollapsed={compact} />
       </div>
 
       {/* Hidden file input */}

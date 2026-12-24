@@ -7,7 +7,10 @@ applyTo: "src/store/**, src/types/compositor.types.ts, src/components/PropertyPa
 
 ## Store Architecture
 
-Single Zustand store (`compositorStore.ts`) with `devtools` middleware. No slices — flat method list on `CompositorStore` interface.
+Single Zustand store (`compositorStore.ts`) with `devtools` middleware for all project and editor state. No slices — flat method list on `CompositorStore` interface.
+
+The one exception is `toolStore.ts`: a small UI-only store for which layer tool is open (`activeTool`,
+`toolLayerIds`, `openTool`, `closeTool`). Never put project data there. See `.github/decisions/0002-tool-store.md`.
 
 State shape:
 ```
@@ -29,7 +32,7 @@ AppState
 
 ## History System
 
-- `pushHistory()` clones `state.project` into `past[]`, clears `future[]`
+- `pushHistory()` clones `state.project` (minus the viewport, via `withoutViewport`) into `past[]`, clears `future[]`
 - `undo()` pops from `past[]`, pushes current to `future[]`
 - `redo()` pops from `future[]`, pushes current to `past[]`
 - Max 50 history steps — oldest entries are dropped
@@ -41,6 +44,7 @@ AppState
 - **`removeLayer()`**: Removes from layers array, deselects if selected
 - **`updateLayer()`**: Partial update by layer ID — used for position, opacity, metadata changes
 - **`moveLayer()` / `moveSelectedLayers()`**: Delta-based position changes (used by arrow keys and drag)
+- **`startDraggingLayer()` / `updateDragPosition()` / `stopDraggingLayer()`**: Drag offset lives in `ui` until stop commits it (one history push); `cancelDraggingLayer()` drops it (e.g. a second finger turned the drag into a pinch)
 - **`reorderLayer()` / `reorderSelectedLayers()`**: Changes zIndex (visual stacking order)
 
 ## Multi-Select

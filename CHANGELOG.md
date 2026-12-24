@@ -7,6 +7,12 @@
 - **Ownership** (Modify menu): tick GeoPixels players to see which pixels of a layer each can place, what the group is missing, and what only one of them can cover. Hover a player to highlight their pixels. Exports one PNG per player with their total, unique or shared pixels.
 - **My Colors player search**: find GeoPixels players by name, ID, Discord, X or Reddit (fuzzy), pin the ones you use often, and tick several to combine the colors any or all of them own. The player list comes from the stats site; colors are still fetched live.
 - **Flip / Rotate** (Modify menu): turn a layer to any angle by dragging, slider, preset or exact number, and flip it horizontally or vertically. 90° turns and flips are pixel-exact; other angles use Nearest, Bilinear, Bicubic or Lanczos. The canvas preview never touches the project until you apply.
+- **Phone layout**: on screens under 900 px wide (or a phone held sideways), a slim top bar (project name, undo/redo, and a ⋯ menu with New, Save, Open, Export PNG, Pixel grid and Help), a bottom tab bar (Layers, Edit, Add, Tools, Fit) and bottom sheets replace the toolbar and side drawers. Tool screens open full-screen with Apply in the header, clear of the browser bars and the home indicator.
+- **Touch gestures on the canvas**: one finger drags a selected, unlocked layer or pans; pinch to zoom around your fingers; two-finger pan; tap to select; double-tap to fit.
+- **Background Removal by touch**: brush, lasso and tap removal work with a finger, the preview pinch-zooms and pans, and phones get a compact layout.
+- **Background Removal pen tool**: place nodes to draw closed bezier paths. Each path keeps or erases its inside and has its own trash button. Select one node or several (Shift-click or drag a box) and move them together; drag a segment to bend it and fine-tune its two handles; double-click or double-tap a segment to straighten it. Global toggles hide all nodes or all lines (1 px) so the image can be checked precisely. Anti-alias is off by default for hard pixel-art edges.
+- **Crisp edges** for AI background removal (on by default, adjustable threshold): every pixel keeps its exact color and is either fully kept or fully removed.
+- Crop handles, Flip / Rotate drag-to-spin and the Pixelator before/after slider work by touch.
 - Configurable export border width (1–100px) with slider and number input in Canvas Settings. Previously hardcoded to 1px.
 
 - **Draw: paint mask.** Right-click a palette color to paint only over pixels of that color. Masked colors have a moving light blue border.
@@ -21,14 +27,28 @@
 - **Pixelator palette options** are now Preset, Custom, Auto (from image) and Original colors. Auto is the old K-Means checkbox from "No Recoloring", and now works with dithering. Suggest Colors is now "Find missing colors". Custom's tools are grouped into "Add colors" and "Clean up". Old settings and profiles carry over.
 - Pixelator profiles now remember the palette option.
 - Pixelator no longer warns about semi-transparent pixels.
+- **Crop, Transparency Mask and Background Removal** now use the same layout as Pixelator, Text and Shape: controls in a left sidebar with Apply and Cancel pinned under them, and the preview (with its zoom buttons) on the right. On a portrait phone the controls sit below the preview.
 
 ### Improved
 - **Draw:** clicking the picture to close a menu no longer draws or drops the selection.
+- New pen paths default to Erase. The pen toolbar uses labeled SVG controls for drawing, editing, and managing paths.
+- Background Removal keeps one decoded copy of the image and stores undo steps as mask snapshots (capped at 30) instead of a full PNG per step; Click Remove is about twice as fast.
+- The first-visit demo image is 1024×700 instead of 4096×2799.
+- `npm run lint` passes.
 - Agent workflow documentation: added pre/post-edit checklist to `copilot-instructions.md`
 - Expanded `applyTo` coverage in instruction files (`projectSerializer.ts`, `PropertyPanel/**`)
 - Corrected store-patterns docs to reflect `useAutoHistory` auto-push behavior
 
 ### Fixed
+- The Background Removal lasso outline stays 1 px wide at any zoom.
+- Pixelator preview controls wrap on narrow screens so the buttons stay reachable.
+- AI background removal works again: the production bundle shipped an unresolvable `import("onnxruntime-web")`, and Safari builds without `OffscreenCanvas.convertToBlob` failed at the last step.
+- Fit to screen and zooming out (buttons, wheel, keys, pinch) can go below 25%, so large images open whole instead of cropped.
+- Background Removal: a failed AI run no longer leaves an undo step; Click Remove started on transparent pixels no longer spreads into opaque pixels of the same hidden color; Restore brings back the original alpha; the −/+ buttons zoom around the view center.
+- PNG export now excludes temporary on-canvas preview layers (text/shape/flip-rotate editors), so an open editor preview can no longer leak into the exported image.
+- **Undo** reaches the previous state in one press after using a tool, and can no longer be followed by a lost step when you undo and then make a new change.
+- **Shift+Left / Shift+Right** nudge the selected layers 10 px at a time.
+- **Draw** and **Ownership** open from the phone's Tools tab.
 - **Draw:** the selection outline follows the pixels while you drag them. It used to stay behind until you let go.
 - **Pixelator:** the Eyedropper and Gradient Picker always take colors from the original image. With "View current pixelation" on, they took them from the pixelated one. Turning it on or off also keeps the line you drew.
 - **Flip / Rotate, Text and Shape on phones:** "Preview on canvas" now shows the canvas inside the dialog, which covers the real one. Text and Shape also show their preview again; it was cut off.

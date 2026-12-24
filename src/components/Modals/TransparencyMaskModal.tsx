@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import DraggableModal from './DraggableModal';
+import ToolSidebarLayout, { SidebarSection, SidebarActions, PREVIEW_HEADER_BUTTON } from './ToolSidebarLayout';
 import { applyTransparencyMask } from '../../utils/imageProcessing';
 import useCompositorStore from '../../store/compositorStore';
 import { Layer } from '../../types/compositor.types';
@@ -199,169 +200,154 @@ const TransparencyMaskModal: React.FC<TransparencyMaskModalProps> = ({
   }, [pinFitToScreen, imageDimensions, hasInitialFit, handleFitToScreen]);
 
   return (
-    <DraggableModal isOpen={isOpen} title="Transparency Mask" onClose={onClose} modalId="modal-transparency-mask">
-      <div className="flex flex-col h-full p-4 gap-4 text-gray-200">
-        {/* Preview Container with Zoom and Scroll */}
-        <div className="flex-1 flex flex-col min-h-0 gap-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <label className="text-sm font-medium">Preview</label>
-              <label className="flex items-center gap-1 cursor-pointer" title="Always fit preview after the mask updates">
+    <DraggableModal isOpen={isOpen} title="Transparency Mask" onClose={onClose} noPadding={true} modalId="modal-transparency-mask">
+      <ToolSidebarLayout
+        controls={
+          <>
+            <SidebarSection
+              label={<label htmlFor="input-tmask-threshold">Mask threshold</label>}
+              aside={<span className="text-xs text-gray-500 tabular-nums">{threshold}</span>}
+              divided={false}
+            >
+              <input
+                id="input-tmask-threshold"
+                type="range"
+                min="0"
+                max="255"
+                value={threshold}
+                onChange={(e) => setThreshold(Number(e.target.value))}
+                className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                aria-label="Mask threshold"
+              />
+              <div className="flex justify-between text-[11px] text-gray-500">
+                <span>0 · opaque</span>
+                <span>255 · transparent</span>
+              </div>
+            </SidebarSection>
+
+            <SidebarSection label="Colors">
+              <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer hover:text-white select-none">
+                <input
+                  id="input-tmask-template-colors"
+                  type="checkbox"
+                  checked={useTemplatePalette}
+                  onChange={(e) => setUseTemplatePalette(e.target.checked)}
+                  className="rounded cursor-pointer"
+                  aria-label="Use template colors"
+                />
+                Use template colors
+              </label>
+            </SidebarSection>
+
+            <SidebarSection label="Preview">
+              <label
+                className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer hover:text-white select-none"
+                title="Always fit preview after the mask updates"
+              >
                 <input
                   type="checkbox"
                   checked={pinFitToScreen}
                   onChange={(e) => setPinFitToScreen(e.target.checked)}
-                  className="rounded border-gray-600 bg-gray-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-gray-800"
+                  className="rounded cursor-pointer"
                 />
-                <span className="text-xs text-gray-400 select-none">Pin Fit</span>
+                Keep fitted to the window
               </label>
-              <span className="text-xs text-gray-500 hidden sm:inline">Scroll to zoom • Middle-drag to pan</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                id="btn-tmask-zoom-out"
-                onClick={handleZoomOut}
-                disabled={zoom <= minZoom}
-                className="p-1 text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                title="Zoom out"
-                aria-label="Zoom out"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM13 10H7" />
-                </svg>
-              </button>
-              <span className="text-xs text-gray-400 min-w-[45px] text-center">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                id="btn-tmask-zoom-in"
-                onClick={handleZoomIn}
-                disabled={zoom >= maxZoom}
-                className="p-1 text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                title="Zoom in"
-                aria-label="Zoom in"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7" />
-                </svg>
-              </button>
-              <button
-                id="btn-tmask-zoom-fit"
-                onClick={handleFitToScreen}
-                className="text-xs px-2 py-1 text-gray-400 hover:text-white bg-gray-700 hover:bg-gray-600 rounded transition-colors"
-                title="Fit to screen"
-                aria-label="Fit preview to screen"
-              >
-                Fit
-              </button>
-              <button
-                id="btn-tmask-zoom-reset"
-                onClick={handleResetZoom}
-                className="text-xs px-2 py-1 text-gray-400 hover:text-white bg-gray-700 hover:bg-gray-600 rounded transition-colors"
-                title="Reset zoom"
-                aria-label="Reset zoom"
-              >
-                Reset
-              </button>
-            </div>
+            </SidebarSection>
+          </>
+        }
+        actions={
+          <SidebarActions
+            onApply={handleApply}
+            onCancel={onClose}
+            applyDisabled={!previewImage || isProcessing}
+            applyId="btn-tmask-apply"
+            cancelId="btn-tmask-cancel"
+          />
+        }
+        previewHeader={
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-gray-500 hidden lg:inline">Scroll to zoom • Middle-drag to pan</span>
+            <button
+              id="btn-tmask-zoom-out"
+              onClick={handleZoomOut}
+              disabled={zoom <= minZoom}
+              className={PREVIEW_HEADER_BUTTON}
+              title="Zoom out"
+              aria-label="Zoom out"
+            >
+              −
+            </button>
+            <span className="text-xs text-gray-400 min-w-[45px] text-center">{Math.round(zoom * 100)}%</span>
+            <button
+              id="btn-tmask-zoom-in"
+              onClick={handleZoomIn}
+              disabled={zoom >= maxZoom}
+              className={PREVIEW_HEADER_BUTTON}
+              title="Zoom in"
+              aria-label="Zoom in"
+            >
+              +
+            </button>
+            <button
+              id="btn-tmask-zoom-fit"
+              onClick={handleFitToScreen}
+              className={PREVIEW_HEADER_BUTTON}
+              title="Fit to screen"
+              aria-label="Fit preview to screen"
+            >
+              Fit
+            </button>
+            <button
+              id="btn-tmask-zoom-reset"
+              onClick={handleResetZoom}
+              className={PREVIEW_HEADER_BUTTON}
+              title="Reset zoom"
+              aria-label="Reset zoom"
+            >
+              Reset
+            </button>
           </div>
-          <div
-            ref={previewContainerRef}
-            className="flex-1 relative w-full bg-gray-900 rounded border border-gray-700 overflow-auto"
-            onMouseDown={handlePreviewMouseDown}
-            onAuxClick={(e) => { if (e.button === 1) e.preventDefault(); }}
-            onWheel={handlePreviewWheel}
-          >
-            {isProcessing && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/50 z-10">
-                <span className="text-white font-medium">Processing...</span>
-              </div>
-            )}
-            {previewImage ? (
-              <div 
+        }
+      >
+        <div
+          ref={previewContainerRef}
+          className="flex-1 min-h-0 relative w-full bg-gray-900 overflow-auto"
+          onMouseDown={handlePreviewMouseDown}
+          onAuxClick={(e) => { if (e.button === 1) e.preventDefault(); }}
+          onWheel={handlePreviewWheel}
+        >
+          {isProcessing && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/50 z-10">
+              <span className="text-white font-medium">Processing...</span>
+            </div>
+          )}
+          {previewImage ? (
+            <div 
+              style={{
+                display: 'inline-block',
+                padding: `${previewPadding}px`,
+              }}
+            >
+              <img
+                ref={imgRef}
+                src={previewImage}
+                alt="Preview"
+                onLoad={handleImageLoad}
                 style={{
-                  display: 'inline-block',
-                  padding: `${previewPadding}px`,
+                  width: imageDimensions ? `${imageDimensions.width * zoom}px` : 'auto',
+                  height: imageDimensions ? `${imageDimensions.height * zoom}px` : 'auto',
+                  maxWidth: 'none',
+                  imageRendering: 'pixelated',
                 }}
-              >
-                <img
-                  ref={imgRef}
-                  src={previewImage}
-                  alt="Preview"
-                  onLoad={handleImageLoad}
-                  style={{
-                    width: imageDimensions ? `${imageDimensions.width * zoom}px` : 'auto',
-                    height: imageDimensions ? `${imageDimensions.height * zoom}px` : 'auto',
-                    maxWidth: 'none',
-                    imageRendering: 'pixelated',
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="text-gray-500">No preview available</div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-4 pt-4 border-t border-gray-700">
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <label htmlFor="input-tmask-threshold">Mask Threshold: {threshold}</label>
-            </div>
-            <input
-              id="input-tmask-threshold"
-              type="range"
-              min="0"
-              max="255"
-              value={threshold}
-              onChange={(e) => setThreshold(Number(e.target.value))}
-              className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-              aria-label="Mask threshold"
-            />
-            <p className="text-xs text-gray-400">
-              0=Opaque, 255=Transparent
-            </p>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <input
-                id="input-tmask-template-colors"
-                type="checkbox"
-                checked={useTemplatePalette}
-                onChange={(e) => setUseTemplatePalette(e.target.checked)}
-                className="w-4 h-4 rounded bg-gray-700 border-gray-600 accent-blue-500 cursor-pointer"
-                aria-label="Use template colors"
               />
-              <label htmlFor="input-tmask-template-colors" className="text-sm text-gray-300 cursor-pointer">
-                Use template colors
-              </label>
             </div>
-
-            <div className="flex space-x-2">
-              <button
-                id="btn-tmask-cancel"
-                onClick={onClose}
-                className="px-4 py-2 text-sm font-medium text-gray-300 bg-gray-700 rounded hover:bg-gray-600 transition-colors"
-                aria-label="Cancel transparency mask"
-              >
-                Cancel
-              </button>
-              <button
-                id="btn-tmask-apply"
-                onClick={handleApply}
-                disabled={!previewImage || isProcessing}
-                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                aria-label="Apply transparency mask"
-              >
-                Apply
-              </button>
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="text-gray-500">No preview available</div>
             </div>
-          </div>
+          )}
         </div>
-      </div>
+      </ToolSidebarLayout>
     </DraggableModal>
   );
 };
