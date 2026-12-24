@@ -86,7 +86,7 @@ A `Layer` has universal fields (`id`, `name`, `imageData`, `x`, `y`, `zIndex`, `
 2. Follow the rules in those instruction files (history patterns, pixel-perfect rendering, color preservation, etc.)
 
 ### After completing feature work
-1. Invoke the **knowledge-keeper** skill — it will update instructions, CHANGELOG, and create ADRs as needed
+1. Invoke the **pixelcontools-knowledge-keeper** skill — it will update instructions, CHANGELOG, and create ADRs as needed
 2. For non-trivial bugs or architectural decisions, the skill will prompt you through ADR creation in `docs/decisions/`
 
 ## File Conventions
