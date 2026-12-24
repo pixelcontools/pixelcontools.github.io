@@ -1,5 +1,5 @@
 ---
-name: knowledge-keeper
+name: pixelcontools-knowledge-keeper
 description: "Update project knowledge base after significant code changes. Use when: adding new components, hooks, or utilities; making architectural decisions; fixing non-trivial bugs; changing state management patterns; modifying the build pipeline; adding new features. Maintains ADRs, copilot-instructions.md, and file-specific instructions."
 argument-hint: "Describe what changed or was added"
 ---
