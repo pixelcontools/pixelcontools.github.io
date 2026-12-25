@@ -40,7 +40,7 @@ Runs in a Web Worker for non-blocking processing:
 - Communication via `postMessage()` / `onmessage`
 - **Resample in premultiplied alpha.** `resampleBilinear` and `resampleLanczos` weight RGB by alpha and divide by summed alpha. Canvas `getImageData` returns RGB=0 under alpha=0, so a plain per-channel average darkens cutout edges to alpha/255 of their true brightness (dark, speckled outlines on background-removed images). Any new step that mixes neighboring pixels must do the same; `applySharpening`, `applyBilateralFilter` and `pixeloeOutlineExpansion` still read RGB from transparent neighbors.
 
-- **Auto palette**: `autoColors > 0` runs seeded k-means++ on the resized image and uses the result as the palette, so dithering and later steps treat it like any other. "Find missing colors" uses the same `kmeans()` on the source image.
+- **Auto palette**: `autoColors > 0` runs seeded k-means++ on the resized image and uses the result as the palette, so dithering and later steps treat it like any other. "Add colors from k-means" uses the same `kmeans()` on the source image.
 - **Eyedropper and Gradient Picker** read colors, positions and zoom from the original image. "View current pixelation" only changes what is drawn; never point the pixel cache at the pixelated image.
 
 ## Rotation (`rotatePixels.ts`, `rotate.worker.ts`)

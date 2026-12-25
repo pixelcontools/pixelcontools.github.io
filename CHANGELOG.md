@@ -18,7 +18,7 @@
 
 ### Changed
 - **Draw** opens with an empty "Edits" layer on top of the original. Fill, Eyedropper, Select by color, Replace, Outline, Copy and Lock transparency follow the visible picture, so they work from that layer.
-- **Pixelator palette options** are now Preset, Custom, Auto (from image) and Original colors. Auto is the old K-Means checkbox from "No Recoloring", and now works with dithering. Suggest Colors is now "Find missing colors". Custom's tools are grouped into "Add colors" and "Clean up". Old settings and profiles carry over.
+- **Pixelator palette options** are now Preset, Custom, Auto (from image) and Original colors. Auto is the old K-Means checkbox from "No Recoloring", and now works with dithering. Suggest Colors is now "Add colors from k-means". Custom's tools are grouped into "Add colors" and "Clean up". Old settings and profiles carry over.
 - Pixelator profiles now remember the palette option.
 - Pixelator no longer warns about semi-transparent pixels.
 
@@ -36,7 +36,7 @@
 - A long layer name no longer pushes a dialog's close button off the screen.
 - Pixelator: editing a K-Means color no longer empties the Custom palette, and removing one works. Prune and Remove also work on base colors. Replacing an existing Custom palette asks first.
 - Pixelator: the same image and settings always give the same Auto colors.
-- Pixelator: Find missing colors works with an empty palette, the swatch menu stays on screen, and resetting settings selects the default preset.
+- Pixelator: Add colors from k-means works with an empty palette, the swatch menu stays on screen, and resetting settings selects the default preset.
 - Saving, exporting, reloading or undoing while a text or shape is being edited no longer hides that layer or leaves the temporary preview behind.
 - Pixelator: images with a removed/transparent background no longer get dark, speckled edges when resized with Bilinear or Lanczos. Resampling now weights color by alpha (premultiplied), so the hidden color under transparent pixels can't bleed into the outline — this also removes the stray dark palette pixels those edges used to snap to.
 - Transparency Mask preview zoom can now be preserved while adjusting the threshold by disabling Pin Fit, matching Pixelator preview behavior.

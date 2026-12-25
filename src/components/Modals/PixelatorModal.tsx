@@ -1365,7 +1365,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                     </button>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="flex-1 text-xs text-gray-300" title="Colors the image needs that your palette doesn't have">Find missing colors</span>
+                    <span className="flex-1 text-xs text-gray-300" title="Colors the image needs that your palette doesn't have">Add colors from k-means</span>
                     <input
                       type="number"
                       min="1"
@@ -1741,7 +1741,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         </div>
                       )}
                       <p className="text-xs text-gray-500">
-                        {paletteMode === 'auto' ? 'Auto' : 'Find missing colors'} only looks at the masked area.
+                        {paletteMode === 'auto' ? 'Auto' : 'Add colors from k-means'} only looks at the masked area.
                       </p>
                     </div>
                   )}
