@@ -29,6 +29,7 @@
 - Corrected store-patterns docs to reflect `useAutoHistory` auto-push behavior
 
 ### Fixed
+- **Background removal:** AI Auto works again on the live site. It stopped at once with "Failed to resolve module specifier 'onnxruntime-web'" because the published build left that module out.
 - **Draw:** the selection outline follows the pixels while you drag them. It used to stay behind until you let go.
 - **Pixelator:** the Eyedropper and Gradient Picker always take colors from the original image. With "View current pixelation" on, they took them from the pixelated one. Turning it on or off also keeps the line you drew.
 - **Flip / Rotate, Text and Shape on phones:** "Preview on canvas" now shows the canvas inside the dialog, which covers the real one. Text and Shape also show their preview again; it was cut off.
