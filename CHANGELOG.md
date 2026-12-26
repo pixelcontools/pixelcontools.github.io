@@ -54,6 +54,10 @@
 - **Undo** reaches the previous state in one press after using a tool, and can no longer be followed by a lost step when you undo and then make a new change.
 - **Shift+Left / Shift+Right** nudge the selected layers 10 px at a time.
 - **Draw** and **Ownership** open from the phone's Tools tab.
+- **Undo** after dragging a layer no longer skips the drag. Undoing the next change took both back.
+- **Background removal:** closing the tool while AI Auto is working drops that result and frees the tool right away. A late result could land on another layer.
+- **Background removal:** Ctrl+Shift+Z redoes, and the undo keys work with Caps Lock on. They could change the project behind the tool instead.
+- **Crop:** pinching no longer moves the crop box. In **Flip / Rotate**, a second finger no longer changes the angle.
 - **Pixelator:** Apply could save one layer's picture onto another. Opening it for a different or changed layer now starts empty, and Apply waits for the new preview.
 - **Draw:** nudging with the arrow keys no longer deletes older undo steps on large layers.
 - **Draw:** Apply no longer changes the colors of partly transparent pixels you did not touch. Safari may still round them.

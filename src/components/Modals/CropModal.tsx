@@ -93,11 +93,12 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
 
   // Pointer Events, so the crop box and handles can be dragged with a finger as well as a mouse
   const handleMouseDown = (e: React.PointerEvent, dragType: DragType) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return; // a second finger never starts a drag
     e.preventDefault();
     if (!imgRef.current || !stateRef.current.cropRect || !stateRef.current.imageDimensions) return;
 
     stateRef.current.isDragging = true;
+    const pointerId = e.pointerId;
     const startX = e.clientX;
     const startY = e.clientY;
     const startRect = { ...stateRef.current.cropRect };
@@ -105,7 +106,7 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
     const imageDims = stateRef.current.imageDimensions;
 
     const handleMouseMove = (moveEvent: PointerEvent) => {
-      if (!stateRef.current.isDragging) return;
+      if (!stateRef.current.isDragging || moveEvent.pointerId !== pointerId) return;
 
       const deltaX = (moveEvent.clientX - startX) / currentZoom;
       const deltaY = (moveEvent.clientY - startY) / currentZoom;
@@ -143,13 +144,28 @@ const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose, layer }) => {
       stateRef.current.cropRect = newRect;
     };
 
-    const handleMouseUp = () => {
+    const handleMouseUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) return;
+      stopDrag();
+    };
+
+    // A second finger means a pinch: put the box back
+    const handleSecondFinger = (downEvent: PointerEvent) => {
+      if (downEvent.pointerId === pointerId) return;
+      setCropRect(startRect);
+      stateRef.current.cropRect = startRect;
+      stopDrag();
+    };
+
+    const stopDrag = () => {
       stateRef.current.isDragging = false;
+      document.removeEventListener('pointerdown', handleSecondFinger, true);
       document.removeEventListener('pointermove', handleMouseMove);
       document.removeEventListener('pointerup', handleMouseUp);
       document.removeEventListener('pointercancel', handleMouseUp);
     };
 
+    document.addEventListener('pointerdown', handleSecondFinger, true);
     document.addEventListener('pointermove', handleMouseMove);
     document.addEventListener('pointerup', handleMouseUp);
     document.addEventListener('pointercancel', handleMouseUp);

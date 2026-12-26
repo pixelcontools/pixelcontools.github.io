@@ -43,7 +43,7 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ onClose, layer }) => 
   const [previewOnCanvas, setPreviewOnCanvas] = useState<boolean>(!isCanvasCovered);
   const [isApplying, setIsApplying] = useState<boolean>(false);
 
-  const dragRef = useRef<{ centerX: number; centerY: number; startPointerDeg: number; startRotation: number } | null>(null);
+  const dragRef = useRef<{ pointerId: number; centerX: number; centerY: number; startPointerDeg: number; startRotation: number } | null>(null);
   const [isDraggingRotate, setIsDraggingRotate] = useState(false);
   const overlayRef = useRef<HTMLDivElement | null>(null);
 
@@ -127,25 +127,26 @@ const FlipRotateModal: React.FC<FlipRotateModalProps> = ({ onClose, layer }) => 
     (Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180) / Math.PI;
 
   const handleRotateStart = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || !overlayRef.current) return;
+    if (e.button !== 0 || !e.isPrimary || !overlayRef.current) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     const rect = overlayRef.current.getBoundingClientRect();
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
-    dragRef.current = { centerX, centerY, startPointerDeg: pointerDeg(e, centerX, centerY), startRotation: rotation };
+    dragRef.current = { pointerId: e.pointerId, centerX, centerY, startPointerDeg: pointerDeg(e, centerX, centerY), startRotation: rotation };
     setIsDraggingRotate(true);
   };
 
   const handleRotateMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = dragRef.current;
-    if (!d) return;
+    if (!d || e.pointerId !== d.pointerId) return; // a second finger doesn't turn it
     const next = d.startRotation + pointerDeg(e, d.centerX, d.centerY) - d.startPointerDeg;
     // Whole degrees, or 15° steps with Shift
     rotateTo(e.shiftKey ? Math.round(next / 15) * 15 : Math.round(next));
   };
 
-  const handleRotateEnd = () => {
+  const handleRotateEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerId !== dragRef.current?.pointerId) return;
     dragRef.current = null;
     setIsDraggingRotate(false);
   };

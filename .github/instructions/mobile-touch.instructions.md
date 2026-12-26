@@ -49,7 +49,9 @@ See `.github/decisions/0001-phone-layout-and-touch-input.md` for the why.
   events after a tap.
 - For one-off drags (handles, sliders) switch `mousedown` +
   `window mousemove/mouseup` to `pointerdown` + `pointermove/pointerup/
-  pointercancel`. Mouse behavior stays the same.
+  pointercancel`. Mouse behavior stays the same. Follow one pointer: skip
+  `!e.isPrimary` on press and other `pointerId`s after it, or a second
+  finger starts or steers the drag (see `CropModal`, `FlipRotateModal`).
 
 ## Modals on phones
 

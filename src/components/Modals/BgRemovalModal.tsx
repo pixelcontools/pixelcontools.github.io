@@ -175,6 +175,12 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : 'Unknown error');
 
+/**
+ * Shows AI progress for the newest run. The library keeps the first run's callback
+ * for as long as the page is open, so that callback must not belong to one run.
+ */
+let onAiProgress: ((key: string, current: number, total: number) => void) | null = null;
+
 // ─── Component ──────────────────────────────────────────────────────────────
 
 const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer }) => {
@@ -189,6 +195,9 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   const [statusText, setStatusText] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+
+  /** Goes up whenever the modal opens, closes or gets another image, so a late AI result can be dropped. */
+  const sessionRef = useRef(0);
 
   // Decoded image. Large buffers live in refs so edits don't re-render React.
   // Colors are decoded once; every tool edits only the alpha mask.
@@ -288,6 +297,8 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   useEffect(() => {
     if (!isOpen || !layer?.imageData) return;
     let cancelled = false;
+    sessionRef.current += 1;
+    setIsProcessing(false);
     setErrorText(null);
     setStatusText(null);
     setDownloadProgress(null);
@@ -341,6 +352,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
   // Release the buffers when the modal closes
   useEffect(() => {
     if (isOpen) return;
+    sessionRef.current += 1;
     origPixelsRef.current = null;
     pixelsRef.current = null;
     origAlphaRef.current = null;
@@ -467,11 +479,12 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
         return;
       }
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-        if (e.key === 'z' && !e.shiftKey) {
+        const key = e.key.toLowerCase(); // 'Z' with Shift or Caps Lock
+        if (key === 'z' && !e.shiftKey) {
           e.preventDefault();
           e.stopPropagation();
           handleUndo();
-        } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
+        } else if (key === 'z' || key === 'y') {
           e.preventDefault();
           e.stopPropagation();
           handleRedo();
@@ -549,6 +562,18 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
     const mask = maskRef.current;
     if (!pixels || !mask || !imgDim) return;
     const { w, h } = imgDim;
+    const session = sessionRef.current;
+    const isStale = () => session !== sessionRef.current;
+    onAiProgress = (key, current, total) => {
+      if (total <= 0 || isStale()) return;
+      const pct = Math.round((current / total) * 100);
+      setDownloadProgress(pct);
+      if (key.includes('onnx') || key.includes('model')) {
+        setStatusText(`Downloading model... ${pct}%`);
+      } else {
+        setStatusText(`Processing... ${pct}%`);
+      }
+    };
     setIsProcessing(true);
     setErrorText(null);
     setStatusText('Loading AI model (first run downloads ~40 MB)...');
@@ -556,6 +581,7 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
 
     try {
       const { removeBackground: aiRemoveBackground } = await import('@imgly/background-removal');
+      if (isStale()) return;
 
       setStatusText('Processing image...');
 
@@ -569,23 +595,13 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
         {
           model: 'isnet_quint8',
           output: { format: 'image/x-rgba8' },
-          progress: (key: string, current: number, total: number) => {
-            if (total > 0) {
-              const pct = Math.round((current / total) * 100);
-              setDownloadProgress(pct);
-              if (key.includes('onnx') || key.includes('model')) {
-                setStatusText(`Downloading model... ${pct}%`);
-              } else {
-                setStatusText(`Processing... ${pct}%`);
-              }
-            }
-          },
+          progress: (key: string, current: number, total: number) => onAiProgress?.(key, current, total),
         },
       );
       const out = new Uint8Array(await resultBlob.arrayBuffer());
       if (out.length !== w * h * 4) throw new Error(`Unexpected AI result size (${out.length} bytes)`);
       const liveMask = maskRef.current;
-      if (!liveMask) return; // modal closed while the model ran
+      if (!liveMask || isStale()) return; // closed, or opened on another layer, while the model ran
 
       const ai = new Uint8Array(w * h);
       for (let i = 0; i < ai.length; i++) ai[i] = out[i * 4 + 3];
@@ -598,12 +614,15 @@ const BgRemovalModal: React.FC<BgRemovalModalProps> = ({ isOpen, onClose, layer 
       renderPreview();
       refreshChanged();
     } catch (err) {
+      if (isStale()) return;
       console.error('AI BG removal failed:', err);
       setErrorText(`AI background removal failed to load: ${errorMessage(err)}. Try the Click or Brush tools instead.`);
     } finally {
-      setStatusText(null);
-      setDownloadProgress(null);
-      setIsProcessing(false);
+      if (!isStale()) {
+        setStatusText(null);
+        setDownloadProgress(null);
+        setIsProcessing(false);
+      }
     }
   };
 

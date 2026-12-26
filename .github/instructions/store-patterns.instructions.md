@@ -44,7 +44,7 @@ AppState
 - **`removeLayer()`**: Removes from layers array, deselects if selected
 - **`updateLayer()`**: Partial update by layer ID — used for position, opacity, metadata changes
 - **`moveLayer()` / `moveSelectedLayers()`**: Delta-based position changes (used by arrow keys and drag)
-- **`startDraggingLayer()` / `updateDragPosition()` / `stopDraggingLayer()`**: Drag offset lives in `ui` until stop commits it (one history push); `cancelDraggingLayer()` drops it (e.g. a second finger turned the drag into a pinch)
+- **`startDraggingLayer()` / `updateDragPosition()` / `stopDraggingLayer()`**: Drag offset lives in `ui` until stop commits it. Stop records the positions before and after the drag, because `useAutoHistory` skips it; `cancelDraggingLayer()` drops it (e.g. a second finger turned the drag into a pinch)
 - **`reorderLayer()` / `reorderSelectedLayers()`**: Changes zIndex (visual stacking order)
 
 ## Multi-Select

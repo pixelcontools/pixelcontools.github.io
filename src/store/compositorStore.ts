@@ -640,10 +640,15 @@ const useCompositorStore = create<CompositorStore>()(
           // Push history exactly once if layers moved
           if (layersActuallyMoved) {
             const currentState = useCompositorStore.getState();
-            const newPast = [...currentState.history.past, withoutViewport(currentState.project)];
-            if (newPast.length > currentState.history.maxSteps) {
-              newPast.shift();
-            }
+            // Record where the layers were and where they are now. useAutoHistory skips this
+            // change, so without the second entry the next undo would jump over the drag.
+            const entry = (p: ProjectData) => withoutViewport({ ...p, layers: withoutPreviewLayers(p.layers) });
+            const before = entry(currentState.project);
+            const newPast = [...currentState.history.past];
+            const last = newPast[newPast.length - 1];
+            if (!last || undoableState(last) !== undoableState(before)) newPast.push(before);
+            newPast.push(entry(newProject));
+            while (newPast.length > currentState.history.maxSteps) newPast.shift();
 
             return {
               ...newState,

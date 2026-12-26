@@ -40,7 +40,7 @@ Runs in a Web Worker for non-blocking processing:
 - Communication via `postMessage()` / `onmessage`
 - **Resample in premultiplied alpha.** `resampleBilinear` and `resampleLanczos` weight RGB by alpha and divide by summed alpha. Canvas `getImageData` returns RGB=0 under alpha=0, so a plain per-channel average darkens cutout edges to alpha/255 of their true brightness (dark, speckled outlines on background-removed images). Any new step that mixes neighboring pixels must do the same or skip transparent neighbors, as `applySharpening` and `applyBilateralFilter` do. `applyEdgeDetection` (on purpose, some like the outline) and `pixeloeOutlineExpansion` still read RGB from them.
 - **Map output to source pixels as `Math.floor(x * srcW / dstW)`**, multiplying first. `x * (srcW / dstW)` can land just below a whole number.
-- **One Pixelator per layer** (`key={layer.id}`), and its result is cleared when it opens or the layer's picture changes. Only the current worker may set a result.
+- **One Pixelator per layer** (its key in `ToolModals` holds the layer id), and its result is cleared when it opens or the layer's picture changes. Only the current worker may set a result.
 
 - **Auto palette**: `autoColors > 0` runs seeded k-means++ on the resized image and uses the result as the palette, so dithering and later steps treat it like any other. "Add colors from k-means" uses the same `kmeans()` on the source image.
 - **Eyedropper and Gradient Picker** read colors, positions and zoom from the original image. "View current pixelation" only changes what is drawn; never point the pixel cache at the pixelated image.
@@ -82,6 +82,9 @@ See `.github/decisions/0003-bg-removal-alpha-mask.md`.
   in and ask for raw RGBA out (`image/x-rgba8;width=W;height=H`); this skips the library's
   `OffscreenCanvas.convertToBlob` path, which older Safari lacks. Use only the returned alpha.
   `vite.config.ts` aliases `onnxruntime-web` to the slim ORT builds; never mark it external.
+- An AI run can outlive the opening it started in. Check `isStale()` after each `await` and before
+  touching state. The library keeps the first run's `progress` callback for as long as the page is
+  open, so progress goes through `onAiProgress`, which always points at the newest run.
 - Crisp edges (default): keep the original alpha where AI alpha >= threshold, else 0. Colors are
   never modified. Soft mode: min(original, AI).
 - Flood fills (`floodFill`) compare R, G, B **and** alpha.
