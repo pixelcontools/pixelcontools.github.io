@@ -8,6 +8,7 @@ const AUTO_SAVE_DELAY = 2000; // 2 seconds debounce
 export function useAutoSave() {
   const project = useCompositorStore((state) => state.project);
   const loadProject = useCompositorStore((state) => state.loadProject);
+  const markDirty = useCompositorStore((state) => state.markDirty);
   const timeoutRef = useRef<ReturnType<typeof setTimeout>>();
   const isLoadedRef = useRef(false);
 
@@ -26,6 +27,8 @@ export function useAutoSave() {
             layers: withoutPreviewLayers(cachedProject.layers)
           };
           loadProject(filtered);
+          // This may be the only copy, so "New project" must still ask before dropping it
+          if (filtered.layers.length > 0) markDirty();
         }
       } catch (error) {
         console.error('[AutoSave] Failed to restore project:', error);
@@ -35,7 +38,7 @@ export function useAutoSave() {
     };
     
     init();
-  }, [loadProject]);
+  }, [loadProject, markDirty]);
 
   // Save to cache when project changes
   useEffect(() => {

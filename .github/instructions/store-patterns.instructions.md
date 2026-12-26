@@ -35,6 +35,7 @@ AppState
 - `pushHistory()` clones `state.project` (minus the viewport, via `withoutViewport`) into `past[]`, clears `future[]`
 - `undo()` pops from `past[]`, pushes current to `future[]`
 - `redo()` pops from `future[]`, pushes current to `past[]`
+- `loadProject()` records the opened project as the first entry, so the first change can be undone
 - Max 50 history steps — oldest entries are dropped
 - Debounced at 500ms via `_lastHistoryPushAt` timestamp to prevent flooding from rapid operations
 
@@ -46,6 +47,12 @@ AppState
 - **`moveLayer()` / `moveSelectedLayers()`**: Delta-based position changes (used by arrow keys and drag)
 - **`startDraggingLayer()` / `updateDragPosition()` / `stopDraggingLayer()`**: Drag offset lives in `ui` until stop commits it. Stop records the positions before and after the drag, because `useAutoHistory` skips it; `cancelDraggingLayer()` drops it (e.g. a second finger turned the drag into a pinch)
 - **`reorderLayer()` / `reorderSelectedLayers()`**: Changes zIndex (visual stacking order)
+
+## Canvas Size When Layers Appear
+
+`useAutoResetZoom` crops the canvas to the first layer **added** to an empty canvas, then fits the view. `loadProject()`, `undo()` and `redo()` set `_restoredLayers`, which tells the hook that these layers came back with a canvas of their own: it only fits the view. Anything new that puts back a whole layer list must set it too.
+
+`useAutoSave` marks a restored project dirty, because the autosave may be the only copy and "New project" has to ask first.
 
 ## Multi-Select
 

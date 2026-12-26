@@ -724,6 +724,7 @@ const useCompositorStore = create<CompositorStore>()(
               past: [...newPast, previousProject], // still what a later change is undone to
               future: newFuture,
             },
+            _restoredLayers: previousProject.layers,
             _lastHistoryPushAt: Date.now(), // Prevent useAutoHistory from pushing during undo
           };
         });
@@ -751,6 +752,7 @@ const useCompositorStore = create<CompositorStore>()(
               past: newPast,
               future: newFuture,
             },
+            _restoredLayers: nextProject.layers,
             _lastHistoryPushAt: Date.now(), // Prevent useAutoHistory from pushing during redo
           };
         });
@@ -1112,6 +1114,7 @@ const useCompositorStore = create<CompositorStore>()(
           isDirty: false,
           history: DEFAULT_HISTORY,
           ui: DEFAULT_UI,
+          _restoredLayers: undefined,
         });
       },
 
@@ -1125,8 +1128,11 @@ const useCompositorStore = create<CompositorStore>()(
           project: filteredProject,
           selectedLayerIds: [],
           isDirty: false,
-          history: DEFAULT_HISTORY,
+          // What the first change after opening is undone to
+          history: { ...DEFAULT_HISTORY, past: [withoutViewport(filteredProject)] },
+          _lastHistoryPushAt: Date.now(), // Prevent useAutoHistory from pushing it again
           ui: DEFAULT_UI,
+          _restoredLayers: filteredProject.layers,
         });
       },
 

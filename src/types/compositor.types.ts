@@ -120,6 +120,7 @@ export interface AppState {
   history: HistoryState;
   ui: UIState;
   _lastHistoryPushAt?: number; // Internal: timestamp of last manual history push, used to prevent double-pushing
+  _restoredLayers?: Layer[]; // Internal: the layers as the last opened project, undo or redo brought them back, so their canvas isn't cropped
 }
 
 // History tracking

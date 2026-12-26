@@ -54,6 +54,8 @@
 - **Undo** reaches the previous state in one press after using a tool, and can no longer be followed by a lost step when you undo and then make a new change.
 - **Shift+Left / Shift+Right** nudge the selected layers 10 px at a time.
 - **Draw** and **Ownership** open from the phone's Tools tab.
+- Reloading the page or opening a project keeps the canvas size and the layer positions. The canvas was cropped to the layers, which also changed the size of the exported PNG. Undoing the deletion of every layer cropped it too.
+- **Undo** no longer misses the first change after opening a project. It could when the same file was opened twice or the change came right away.
 - **Undo** after dragging a layer no longer skips the drag. Undoing the next change took both back.
 - **Background removal:** closing the tool while AI Auto is working drops that result and frees the tool right away. A late result could land on another layer.
 - **Background removal:** Ctrl+Shift+Z redoes, and the undo keys work with Caps Lock on. They could change the project behind the tool instead.

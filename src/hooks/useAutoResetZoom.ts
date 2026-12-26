@@ -3,12 +3,14 @@ import useCompositorStore from '../store/compositorStore';
 import { fitZoomForCanvasArea } from '../utils/zoom';
 
 /**
- * Hook that automatically resets zoom to fit canvas when the first layer is added
- * to an empty canvas. Also auto-crops canvas to layers on first layer add.
+ * Hook that automatically resets zoom to fit canvas when layers appear on an
+ * empty canvas. Also auto-crops canvas to layers on first layer add, but not when
+ * a project is opened or undo / redo brings layers back: those keep their canvas.
  * Exposes window.fitCanvasToScreen() for other components.
  */
 export function useAutoResetZoom() {
   const layers = useCompositorStore((state) => state.project.layers);
+  const restored = useCompositorStore((state) => state.project.layers === state._restoredLayers);
   const cropCanvasToLayers = useCompositorStore((state) => state.cropCanvasToLayers);
   const hadLayersRef = useRef(false);
 
@@ -35,9 +37,9 @@ export function useAutoResetZoom() {
     if (hasLayers && !hadLayersRef.current) {
       hadLayersRef.current = true;
 
-      // First crop the canvas to fit the layers, then fit-to-screen
+      // First crop the canvas to fit added layers, then fit-to-screen
       const timer = setTimeout(() => {
-        cropCanvasToLayers();
+        if (!restored) cropCanvasToLayers();
 
         // After crop state settles, fit zoom
         setTimeout(() => {
@@ -54,5 +56,5 @@ export function useAutoResetZoom() {
     if (!hasLayers) {
       hadLayersRef.current = false;
     }
-  }, [layers.length, cropCanvasToLayers]);
+  }, [layers.length, restored, cropCanvasToLayers]);
 }
