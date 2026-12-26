@@ -253,7 +253,7 @@ function FileOperations() {
                     {[1, 2, 4, 8].map(s => <option key={s} value={s}>{s}x</option>)}
                   </select>
                 </div>
-                <div className="text-xs text-gray-500">PNG at {exportScale}x scale</div>
+                <div className="text-xs text-gray-500">PNG, {project.canvas.width * exportScale} × {project.canvas.height * exportScale} pixels</div>
               </button>
               <div className="border-t border-border" />
               <button

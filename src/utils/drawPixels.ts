@@ -49,6 +49,53 @@ export function hexToWord(value: string): number | null {
 
 export const alphaOf = (word: number) => wordToRgba(word)[3];
 
+/**
+ * RGBA as stored in the file, or null. A 2D canvas keeps colors multiplied by
+ * their alpha, which rounds the colors of translucent pixels. WebGL does not.
+ */
+async function readExact(dataUrl: string, width: number, height: number): Promise<Uint8ClampedArray | null> {
+  let gl: WebGL2RenderingContext | null = null;
+  try {
+    const blob = await (await fetch(dataUrl)).blob();
+    const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none' });
+    if (bitmap.width !== width || bitmap.height !== height) return null;
+    gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: false });
+    if (!gl || Math.max(width, height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return null;
+    const out = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return gl.getError() === gl.NO_ERROR ? new Uint8ClampedArray(out.buffer) : null;
+  } catch {
+    return null;
+  } finally {
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+}
+
+// Some browsers ignore premultiplyAlpha: 'none' without an error, so try it on
+// known pixels once and only use it where it is exact.
+let exactWorks: Promise<boolean> | null = null;
+const canReadExact = () => (exactWorks ??= (async () => {
+  const probe = new Uint8ClampedArray([200, 100, 50, 10, 3, 250, 120, 128]);
+  const read = await readExact(await encodePngExact(probe, 2, 1), 2, 1);
+  return read !== null && probe.every((value, i) => value === read[i]);
+})().catch(() => false));
+
+/** Same alpha everywhere and same color where the canvas does not round. */
+function samePicture(exact: Uint8ClampedArray, rounded: Uint8ClampedArray): boolean {
+  for (let i = 0; i < rounded.length; i += 4) {
+    if (exact[i + 3] !== rounded[i + 3]) return false;
+    if (rounded[i + 3] === 255 && (exact[i] !== rounded[i] || exact[i + 1] !== rounded[i + 1] || exact[i + 2] !== rounded[i + 2])) return false;
+  }
+  return true;
+}
+
 /** Decode a layer's data URI to RGBA at its native size. */
 export async function loadLayerPixels(dataUrl: string, width: number, height: number): Promise<Uint8ClampedArray> {
   const img = new Image();
@@ -61,7 +108,12 @@ export async function loadLayerPixels(dataUrl: string, width: number, height: nu
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, 0, 0);
-  return ctx.getImageData(0, 0, width, height).data;
+  const rounded = ctx.getImageData(0, 0, width, height).data;
+  let soft = false;
+  for (let i = 3; i < rounded.length && !soft; i += 4) soft = rounded[i] > 0 && rounded[i] < 255;
+  if (!soft || !(await canReadExact())) return rounded;
+  const exact = await readExact(dataUrl, width, height);
+  return exact && samePicture(exact, rounded) ? exact : rounded;
 }
 
 // ── Exact PNG encoder ───────────────────────────────────────────────────

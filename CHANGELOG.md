@@ -21,14 +21,31 @@
 - **Pixelator palette options** are now Preset, Custom, Auto (from image) and Original colors. Auto is the old K-Means checkbox from "No Recoloring", and now works with dithering. Suggest Colors is now "Add colors from k-means". Custom's tools are grouped into "Add colors" and "Clean up". Old settings and profiles carry over.
 - Pixelator profiles now remember the palette option.
 - Pixelator no longer warns about semi-transparent pixels.
+- **Pixelator: Cluster Cleanup** now joins small specks to their surroundings until none are left. It used to swap specks that touched each other, so many stayed. Profiles that use it will look cleaner.
+- **Pixelator: Preserve Detail** now works. It had no effect before, so saved settings above 0 start to change the result.
+- **Draw: Lock transparency** keeps soft pixels soft. On a layer above, it leaves partly transparent pixels alone and says why.
 
 ### Improved
 - **Draw:** clicking the picture to close a menu no longer draws or drops the selection.
+- **Draw:** renaming or locking a layer is instant, and the opacity slider keeps up on large images.
+- **Draw:** turning or pasting something too big for the image says how many pixels were cut off.
+- **Export Image** shows the size of the picture in pixels.
 - Agent workflow documentation: added pre/post-edit checklist to `copilot-instructions.md`
 - Expanded `applyTo` coverage in instruction files (`projectSerializer.ts`, `PropertyPanel/**`)
 - Corrected store-patterns docs to reflect `useAutoHistory` auto-push behavior
 
 ### Fixed
+- **Pixelator:** Apply could save one layer's picture onto another. Opening it for a different or changed layer now starts empty, and Apply waits for the new preview.
+- **Draw:** nudging with the arrow keys no longer deletes older undo steps on large layers.
+- **Draw:** Apply no longer changes the colors of partly transparent pixels you did not touch. Safari may still round them.
+- **Draw:** closing or reloading the tab asks first when there is an unapplied drawing.
+- **Draw:** Merge down onto a hidden or locked layer is refused with a reason. It used to hide the picture or change the locked layer.
+- **Export Image:** an export that is too large for the browser, or has a layer that cannot be read, now says so. It used to do nothing or leave the layer out.
+- **Pixelator:** smoothing and sharpening no longer darken or lighten the edges of pictures with a transparent background.
+- **Pixelator:** Add colors from k-means looks at the whole picture and leaves out colors you already have.
+- **Pixelator:** Nearest no longer picks the wrong pixel at some sizes, such as 49x.
+- **Pixelator:** very thin images work, and a failure shows a message.
+- Saved project thumbnails no longer depend on the browser remembering the images.
 - **Background removal:** AI Auto works again on the live site. It stopped at once with "Failed to resolve module specifier 'onnxruntime-web'" because the published build left that module out.
 - **Draw:** the selection outline follows the pixels while you drag them. It used to stay behind until you let go.
 - **Pixelator:** the Eyedropper and Gradient Picker always take colors from the original image. With "View current pixelation" on, they took them from the pixelated one. Turning it on or off also keeps the line you drew.

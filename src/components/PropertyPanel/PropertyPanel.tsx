@@ -222,6 +222,7 @@ function PropertyPanel({ onDraw }: { onDraw: (id: string) => void }) {
         const pixelatorLayer = pixelatorLayerId ? project.layers.find(l => l.id === pixelatorLayerId) : null;
         return pixelatorLayer ? (
           <PixelatorModal
+            key={pixelatorLayer.id}
             isOpen={isPixelatorModalOpen}
             onClose={() => setIsPixelatorModalOpen(false)}
             layer={pixelatorLayer}

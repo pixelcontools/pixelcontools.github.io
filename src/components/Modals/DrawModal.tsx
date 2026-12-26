@@ -98,6 +98,19 @@ const DrawModal: React.FC<DrawModalProps> = ({ isOpen, onClose, layer }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, layer.id]);
 
+  // An unapplied drawing is not part of the project yet, so the app's own
+  // unsaved-changes warning does not know about it.
+  useEffect(() => {
+    if (!isOpen) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!editorRef.current?.hasUnsaved()) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isOpen]);
+
   // The modal's close button and mobile backdrop go through the same
   // unsaved-changes guard as Cancel and Escape.
   const requestClose = useCallback(() => {

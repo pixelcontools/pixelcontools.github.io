@@ -226,13 +226,12 @@ function resampleNearest(srcData: ImageData, width: number, height: number): Ima
   const src = srcData.data;
   const dest = new ImageData(width, height);
   const destData = dest.data;
-  const xRatio = srcData.width / width;
-  const yRatio = srcData.height / height;
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const srcX = Math.floor(x * xRatio);
-      const srcY = Math.floor(y * yRatio);
+      // Multiply first: a rounded ratio can land just below a whole number
+      const srcX = Math.floor(x * srcData.width / width);
+      const srcY = Math.floor(y * srcData.height / height);
       const srcIdx = (srcY * srcData.width + srcX) * 4;
       const destIdx = (y * width + x) * 4;
       
@@ -540,7 +539,6 @@ function findClosestColor(
   paletteLab: LAB[],
   paletteOklab: OKLabColor[] | null,
   algorithm: ColorMatchAlgorithm,
-  preserveDetailThreshold: number,
   cache?: Map<number, FindClosestResult>,
 ): FindClosestResult {
     // Round to integers for cache key (handles float RGB from error diffusion)
@@ -551,10 +549,7 @@ function findClosestColor(
 
     if (cache) {
       const cached = cache.get(cacheKey);
-      if (cached) {
-        // For preserve detail, cached result already accounts for it
-        return cached;
-      }
+      if (cached) return cached;
     }
 
     let minDist = Infinity;
@@ -586,15 +581,7 @@ function findClosestColor(
       }
     }
 
-    let result: FindClosestResult;
-
-    // Preserve detail: if the closest palette color is within the threshold,
-    // use it directly (skip dithering perturbation) but still map to the palette color
-    if (preserveDetailThreshold > 0 && minDist <= preserveDetailThreshold) {
-      result = { color: closest, dist: 0, index: closestIndex };
-    } else {
-      result = { color: closest, dist: minDist, index: closestIndex };
-    }
+    const result: FindClosestResult = { color: closest, dist: minDist, index: closestIndex };
 
     if (cache) {
       cache.set(cacheKey, result);
@@ -626,6 +613,22 @@ function applyDithering(
 
     const strengthFactor = strength / 100;
 
+    const plainCache = new Map<number, FindClosestResult>();
+    /** Preserve detail: a pixel already this close to a palette color takes it as is, without dithering. */
+    const keepDetail = (index: number): boolean => {
+        if (preserveDetailThreshold <= 0) return false;
+        const { color, dist } = findClosestColor(
+            { r: pixels[index], g: pixels[index + 1], b: pixels[index + 2] },
+            paletteRGB, paletteLab, paletteOklab, colorMatchAlgorithm, plainCache,
+        );
+        if (dist > preserveDetailThreshold) return false;
+        pixels[index] = color.r;
+        pixels[index + 1] = color.g;
+        pixels[index + 2] = color.b;
+        pixels[index + 3] = 255;
+        return true;
+    };
+
     if (algorithm === 'blue-noise') {
         // Interleaved Gradient Noise (Jorge Jimenez, 2014).
         // Blue-noise-like spatial distribution with zero memory and zero precomputation.
@@ -634,6 +637,7 @@ function applyDithering(
             for (let x = 0; x < width; x++) {
                 const index = (y * width + x) * 4;
                 if (pixels[index + 3] < 128) { pixels[index + 3] = 0; continue; }
+                if (keepDetail(index)) continue;
                 const ign = (52.9829189 * ((0.06711056 * x + 0.00583715 * y) % 1)) % 1;
                 const nudge = (ign - 0.5) * BASE_DITHER_STRENGTH * strengthFactor;
                 const oldColor = {
@@ -641,7 +645,7 @@ function applyDithering(
                     g: Math.max(0, Math.min(255, pixels[index + 1] + nudge)),
                     b: Math.max(0, Math.min(255, pixels[index + 2] + nudge)),
                 };
-                const { color: newColor } = findClosestColor(oldColor, paletteRGB, paletteLab, paletteOklab, colorMatchAlgorithm, preserveDetailThreshold, colorCache);
+                const { color: newColor } = findClosestColor(oldColor, paletteRGB, paletteLab, paletteOklab, colorMatchAlgorithm, colorCache);
                 pixels[index] = newColor.r;
                 pixels[index + 1] = newColor.g;
                 pixels[index + 2] = newColor.b;
@@ -663,6 +667,7 @@ function applyDithering(
             for (let x = 0; x < width; x++) {
                 const index = (y * width + x) * 4;
                 if (pixels[index + 3] < 128) { pixels[index + 3] = 0; continue; }
+                if (keepDetail(index)) continue;
 
                 const mX = x % mSize;
                 const mY = y % mSize;
@@ -677,7 +682,7 @@ function applyDithering(
                     b: Math.max(0, Math.min(255, pixels[index + 2] + nudge))
                 };
 
-                const { color: newColor } = findClosestColor(oldColor, paletteRGB, paletteLab, paletteOklab, colorMatchAlgorithm, preserveDetailThreshold, colorCache);
+                const { color: newColor } = findClosestColor(oldColor, paletteRGB, paletteLab, paletteOklab, colorMatchAlgorithm, colorCache);
 
                 pixels[index] = newColor.r;
                 pixels[index + 1] = newColor.g;
@@ -717,6 +722,7 @@ function applyDithering(
             for (let x = xStart; x !== xEnd; x += xStep) {
                 const index = (y * width + x) * 4;
                 if (buf[index + 3] < 128) { pixels[index + 3] = 0; continue; }
+                if (keepDetail(index)) continue;
 
                 // Match against palette in sRGB so existing distance functions are reused.
                 let matchPixel: RGB;
@@ -736,7 +742,7 @@ function applyDithering(
 
                 const { color: newColor, index: pIdx } = findClosestColor(
                     matchPixel, paletteRGB, paletteLab, paletteOklab,
-                    colorMatchAlgorithm, preserveDetailThreshold, colorCache
+                    colorMatchAlgorithm, colorCache
                 );
 
                 pixels[index] = newColor.r;
@@ -777,6 +783,17 @@ function applyDithering(
 
 // --- K-Means Clustering ---
 
+/** Random numbers from 0 to 1 that are the same on every run, so results repeat. */
+function seededRandom(): () => number {
+    let seed = 1;
+    return () => {
+        seed = (seed + 0x6D2B79F5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
 function kmeans(data: number[][], k: number, maxIterations = 20): Promise<{ centroids: number[][], assignments: number[] }> {
     return new Promise(resolve => {
         if (k > data.length) {
@@ -790,13 +807,7 @@ function kmeans(data: number[][], k: number, maxIterations = 20): Promise<{ cent
         // k-means++: start from colors far apart, so small but distinct colors get
         // a cluster. The generator is seeded so the same image and settings always
         // give the same colors.
-        let seed = 1;
-        const random = () => {
-            seed = (seed + 0x6D2B79F5) | 0;
-            let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
+        const random = seededRandom();
         let centroids: number[][] = [data[Math.floor(random() * data.length)]];
         const nearest = new Float64Array(data.length).fill(Infinity);
         while (centroids.length < k) {
@@ -880,7 +891,7 @@ async function suggestMissingColors(
     paletteHex: string[], 
     numToSuggest: number,
     preferDistinct: boolean = false,
-    samplingMask?: number[] | null,
+    samplingMask?: ArrayLike<number> | null,
     samplingMaskWidth?: number,
     samplingMaskHeight?: number,
 ): Promise<string[]> {
@@ -896,12 +907,15 @@ async function suggestMissingColors(
     // Build a scaled mask lookup if sampling mask is provided
     const hasMask = samplingMask && samplingMask.length > 0 && samplingMaskWidth && samplingMaskHeight;
     
-    // Calculate step size to limit total pixels to approx 4096 (64x64) for performance
+    // For performance, split the image into up to 4096 (64x64) equal parts and take
+    // one random pixel from each. A fixed step can land in the same few columns.
     const totalPixels = pixels.length / 4;
     const maxPixels = 4096;
-    const step = Math.ceil(totalPixels / maxPixels) * 4;
+    const stride = Math.max(1, totalPixels / maxPixels);
+    const random = seededRandom();
 
-    for (let i = 0; i < pixels.length; i += step) {
+    for (let part = 0; part * stride < totalPixels; part++) {
+        const i = Math.min(totalPixels - 1, Math.floor((part + random()) * stride)) * 4;
         if (pixels[i + 3] > 128) {
             // Check sampling mask if present
             if (hasMask) {
@@ -958,6 +972,8 @@ async function suggestMissingColors(
             }
         }
         
+        if (paletteLAB.length && minDeltaE === 0) continue; // already in the palette
+
         const totalError = minDeltaE * count;
         
         centroidErrors.push({
@@ -1094,6 +1110,7 @@ function applyBilateralFilter(imageData: ImageData, strength: number): ImageData
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = (y * width + x) * 4;
+      if (src[idx + 3] === 0) continue; // transparent pixels are stored as black
       const centerR = src[idx];
       const centerG = src[idx + 1];
       const centerB = src[idx + 2];
@@ -1110,6 +1127,7 @@ function applyBilateralFilter(imageData: ImageData, strength: number): ImageData
           if (nx < 0 || nx >= width) continue;
           
           const nIdx = (ny * width + nx) * 4;
+          if (src[nIdx + 3] === 0) continue;
           const nR = src[nIdx];
           const nG = src[nIdx + 1];
           const nB = src[nIdx + 2];
@@ -1157,7 +1175,9 @@ function applySharpening(imageData: ImageData, strength: number): ImageData {
                     for (let dx = -1; dx <= 1; dx++) {
                         const ny = y + dy, nx = x + dx;
                         if (ny < 0 || ny >= h || nx < 0 || nx >= w) continue;
-                        blurSum += src[(ny * w + nx) * 4 + c];
+                        const n = (ny * w + nx) * 4;
+                        if (src[n + 3] < 128) continue; // transparent pixels are stored as black
+                        blurSum += src[n + c];
                         blurCount++;
                     }
                 }
@@ -1736,16 +1756,13 @@ function pixeloeKCentroidDownscale(imageData: ImageData, targetW: number, target
   const dest = new ImageData(targetW, targetH);
   const destData = dest.data;
 
-  const wFactor = w / targetW;
-  const hFactor = h / targetH;
-
   for (let ty = 0; ty < targetH; ty++) {
     for (let tx = 0; tx < targetW; tx++) {
       // Extract tile pixels
-      const x0 = Math.floor(tx * wFactor);
-      const y0 = Math.floor(ty * hFactor);
-      const x1 = Math.min(w, Math.floor((tx + 1) * wFactor));
-      const y1 = Math.min(h, Math.floor((ty + 1) * hFactor));
+      const x0 = Math.floor(tx * w / targetW);
+      const y0 = Math.floor(ty * h / targetH);
+      const x1 = Math.floor((tx + 1) * w / targetW);
+      const y1 = Math.floor((ty + 1) * h / targetH);
 
       const pixels: number[][] = [];
       for (let y = y0; y < y1; y++) {
@@ -1934,85 +1951,71 @@ function applyOutlineConsistency(
 // --- Cluster Cleanup (post-quantization) ---
 
 /**
- * Finds connected same-color regions smaller than minSize pixels and
- * repaints them with the dominant neighboring color.
- * Runs on the already-quantized (palette-reduced) image.
+ * Joins connected same-color regions smaller than minSize pixels to their most
+ * common neighboring color, until every region is big enough or has only
+ * transparency around it. Runs on the already palette-reduced image.
  */
 function applyClusterCleanup(imageData: ImageData, minSize: number): void {
     if (minSize <= 1) return;
-    const w = imageData.width;
-    const h = imageData.height;
-    const data = imageData.data;
-    const total = w * h;
-
-    // Pack RGB into int32 (-1 = transparent)
-    const packed = new Int32Array(total);
+    const { width: w, height: h, data } = imageData, total = w * h;
+    const rgb = new Int32Array(total); // -1 = transparent
     for (let i = 0; i < total; i++) {
         const o = i * 4;
-        packed[i] = data[o + 3] < 128 ? -1 : (data[o] << 16) | (data[o + 1] << 8) | data[o + 2];
+        rgb[i] = data[o + 3] < 128 ? -1 : (data[o] << 16) | (data[o + 1] << 8) | data[o + 2];
     }
-
-    const labels = new Int32Array(total).fill(-1);
-    const compColor: number[] = [];
-    const compPixels: number[][] = [];
-    let nextLabel = 0;
-
-    // BFS flood-fill to label connected regions
-    const queue: number[] = [];
-    for (let start = 0; start < total; start++) {
-        if (packed[start] < 0 || labels[start] >= 0) continue;
-        const color = packed[start];
-        const label = nextLabel++;
-        compColor.push(color);
-        const pixels: number[] = [];
-        queue.length = 0;
-        queue.push(start);
-        labels[start] = label;
-        let qi = 0;
-        while (qi < queue.length) {
-            const p = queue[qi++];
-            pixels.push(p);
-            const x = p % w;
-            const y = (p - x) / w;
-            if (x > 0     && labels[p - 1] < 0 && packed[p - 1] === color) { labels[p - 1] = label; queue.push(p - 1); }
-            if (x < w - 1 && labels[p + 1] < 0 && packed[p + 1] === color) { labels[p + 1] = label; queue.push(p + 1); }
-            if (y > 0     && labels[p - w] < 0 && packed[p - w] === color) { labels[p - w] = label; queue.push(p - w); }
-            if (y < h - 1 && labels[p + w] < 0 && packed[p + w] === color) { labels[p + w] = label; queue.push(p + w); }
+    const label = new Int32Array(total).fill(-1);
+    const color: number[] = [], pixels: number[][] = [], parent: number[] = [];
+    const find = (l: number) => { while (parent[l] !== l) l = parent[l] = parent[parent[l]]; return l; };
+    const around = (p: number, visit: (n: number) => void) => {
+        const x = p % w;
+        if (x > 0) visit(p - 1);
+        if (x < w - 1) visit(p + 1);
+        if (p >= w) visit(p - w);
+        if (p < total - w) visit(p + w);
+    };
+    for (let s = 0; s < total; s++) {
+        if (rgb[s] < 0 || label[s] >= 0) continue;
+        const l = color.length, list = [s];
+        color.push(rgb[s]); parent.push(l); label[s] = l;
+        for (let q = 0; q < list.length; q++) {
+            around(list[q], n => { if (label[n] < 0 && rgb[n] === color[l]) { label[n] = l; list.push(n); } });
         }
-        compPixels.push(pixels);
+        pixels.push(list);
     }
-
-    // Repaint small components with dominant neighbor color
-    for (let l = 0; l < nextLabel; l++) {
-        const pixels = compPixels[l];
-        if (pixels.length >= minSize) continue;
-
-        const neighborFreq = new Map<number, number>();
-        for (const p of pixels) {
-            const x = p % w;
-            const y = (p - x) / w;
-            const neighbors = [p - 1, p + 1, p - w, p + w];
-            const inBounds  = [x > 0, x < w - 1, y > 0, y < h - 1];
-            for (let n = 0; n < 4; n++) {
-                if (!inBounds[n]) continue;
-                const np = neighbors[n];
-                if (labels[np] === l || packed[np] < 0) continue;
-                neighborFreq.set(packed[np], (neighborFreq.get(packed[np]) ?? 0) + 1);
+    for (let l = 0; l < color.length; l++) {
+        let root = find(l);
+        while (pixels[root].length < minSize) {
+            const votes = new Map<number, number>();
+            for (const p of pixels[root]) around(p, n => {
+                if (label[n] < 0) return;
+                const o = find(label[n]);
+                if (o !== root) votes.set(color[o], (votes.get(color[o]) ?? 0) + 1);
+            });
+            if (!votes.size) break; // nothing but transparency around it
+            let best = -1, most = 0;
+            for (const [c, n] of votes) if (n > most) { most = n; best = c; }
+            const join = new Set([root]);
+            for (const p of pixels[root]) around(p, n => {
+                if (label[n] < 0) return;
+                const o = find(label[n]);
+                if (color[o] === best) join.add(o);
+            });
+            let big = root;
+            for (const o of join) if (pixels[o].length > pixels[big].length) big = o;
+            for (const o of join) {
+                if (o === big) continue;
+                parent[o] = big;
+                for (const p of pixels[o]) pixels[big].push(p);
+                pixels[o] = [];
             }
+            color[big] = best;
+            root = big;
         }
-        if (neighborFreq.size === 0) continue;
-
-        let bestColor = compColor[l], bestCount = 0;
-        for (const [c, count] of neighborFreq) {
-            if (count > bestCount) { bestCount = count; bestColor = c; }
-        }
-
-        for (const p of pixels) {
-            const o = p * 4;
-            data[o]   = (bestColor >> 16) & 0xff;
-            data[o+1] = (bestColor >> 8)  & 0xff;
-            data[o+2] =  bestColor         & 0xff;
-        }
+    }
+    for (let i = 0; i < total; i++) {
+        if (label[i] < 0) continue;
+        const c = color[find(label[i])], o = i * 4;
+        data[o] = c >> 16; data[o + 1] = (c >> 8) & 255; data[o + 2] = c & 255;
     }
 }
 
@@ -2028,7 +2031,7 @@ self.onmessage = async (e: MessageEvent) => {
             const suggestions = await suggestMissingColors(imageData, palette, numSuggestions || 5, preferDistinct || false, samplingMask, samplingMaskWidth, samplingMaskHeight);
             self.postMessage({ type: 'suggestions', suggestions });
         } catch (error: any) {
-            self.postMessage({ type: 'error', message: error.message });
+            self.postMessage({ type: 'suggest-error', message: error.message });
         }
         return;
     }
@@ -2103,7 +2106,7 @@ self.onmessage = async (e: MessageEvent) => {
                 if (resPixels[i + 3] > 128) {
                     totalOpaque++;
                     const pxColor = { r: resPixels[i], g: resPixels[i + 1], b: resPixels[i + 2] };
-                    const { index } = findClosestColor(pxColor, paletteRGBFull, paletteLabFull, paletteOkFull, colorMatchAlgorithm, 0, matchCache);
+                    const { index } = findClosestColor(pxColor, paletteRGBFull, paletteLabFull, paletteOkFull, colorMatchAlgorithm, matchCache);
                     hitCounts[index]++;
                 }
             }

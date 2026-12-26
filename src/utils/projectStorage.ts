@@ -128,34 +128,22 @@ export function generateThumbnail(
     ctx.scale(scale, scale);
 
     const sorted = [...layers].filter(l => l.visible).sort((a, b) => a.zIndex - b.zIndex);
-    let loaded = 0;
 
-    if (sorted.length === 0) {
-      resolve(canvas.toDataURL('image/png'));
-      return;
-    }
-
-    sorted.forEach((layer) => {
+    // Draw in order once every image has loaded. One that fails is left out.
+    void Promise.all(sorted.map((layer) => new Promise<HTMLImageElement | null>((done) => {
       const img = new Image();
-      img.onload = () => {
-        loaded++;
-        if (loaded === sorted.length) {
-          // Draw in order
-          sorted.forEach((l) => {
-            const li = new Image();
-            li.src = l.imageData;
-            ctx.globalAlpha = l.opacity;
-            ctx.drawImage(li, l.x, l.y, l.width, l.height);
-          });
-          ctx.globalAlpha = 1;
-          resolve(canvas.toDataURL('image/png'));
-        }
-      };
-      img.onerror = () => {
-        loaded++;
-        if (loaded === sorted.length) resolve(canvas.toDataURL('image/png'));
-      };
+      img.onload = () => done(img);
+      img.onerror = () => done(null);
       img.src = layer.imageData;
+    }))).then((images) => {
+      sorted.forEach((l, i) => {
+        const img = images[i];
+        if (!img) return;
+        ctx.globalAlpha = l.opacity;
+        ctx.drawImage(img, l.x, l.y, l.width, l.height);
+      });
+      ctx.globalAlpha = 1;
+      resolve(canvas.toDataURL('image/png'));
     });
   });
 }

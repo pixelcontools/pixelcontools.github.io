@@ -68,6 +68,9 @@ const COMMON_HEIGHTS = [
   512, 550, 600, 650, 700, 750, 800, 850, 900, 950, 1000
 ];
 
+/** A width or height in pixels. Very thin images would otherwise round down to 0. */
+const toSize = (n: number) => Math.max(1, Math.round(n));
+
 type PaletteMode = 'preset' | 'custom' | 'auto' | 'none';
 
 /** Palette modes that older saved settings may hold, as today's presets. */
@@ -105,6 +108,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [resultDimensions, setResultDimensions] = useState<{ width: number; height: number } | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [processError, setProcessError] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(1);
   const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
   const [isPaletteVisualizationOpen, setIsPaletteVisualizationOpen] = useState(true);
@@ -122,6 +126,8 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
   const [generatedPalette, setGeneratedPalette] = useState<string[]>([]);
   const [hasInitialFit, setHasInitialFit] = useState<boolean>(false);
   const [pinFitToScreen, setPinFitToScreen] = useState<boolean>(true);
+  const pinFitRef = useRef(pinFitToScreen);
+  pinFitRef.current = pinFitToScreen;
   const [filterTrivialColors, setFilterTrivialColors] = useState<boolean>(false);
   const [trivialThreshold, setTrivialThreshold] = useState<number>(0.1);
   const [displayTrivialThreshold, setDisplayTrivialThreshold] = useState<string>('0.1');
@@ -250,12 +256,34 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     setColorStats(result);
   };
 
+  /** Forget the last result, so Apply can never save it to the wrong picture. */
+  const clearResult = useCallback(() => {
+    setPreviewImage(null);
+    setResultDimensions(null);
+    setGeneratedPalette([]);
+    setColorStats(new Map());
+    previewImageDataRef.current = null;
+    setIsProcessing(false);
+  }, []);
+
+  const failProcessing = useCallback((reason?: string) => {
+    console.error('Pixelator Worker Error:', reason);
+    clearResult();
+    setProcessError(reason || 'Unknown error');
+  }, [clearResult]);
+
   // Helper to (re)create worker with message handler
   const createWorker = useCallback(() => {
     workerRef.current?.terminate();
     setIsSuggesting(false); // a running color search ends with its worker
     const w = new PixelatorWorker();
+    w.onerror = (e) => {
+      if (workerRef.current !== w) return;
+      setIsSuggesting(false);
+      failProcessing(e.message);
+    };
     w.onmessage = (e) => {
+      if (workerRef.current !== w) return; // a reply from an older job
       const { type, imageData, message, suggestions, generatedPalette } = e.data;
       if (type === 'success') {
         const canvas = document.createElement('canvas');
@@ -266,7 +294,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
           ctx.putImageData(imageData, 0, 0);
           setImageDimensions({ width: imageData.width, height: imageData.height });
           setResultDimensions({ width: imageData.width, height: imageData.height });
-          if (pinFitToScreen) {
+          if (pinFitRef.current) {
             const newZoom = calculateFitZoom(imageData.width, imageData.height);
             setZoom(newZoom);
           }
@@ -278,26 +306,34 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
             setGeneratedPalette([]);
           }
         }
+        setIsProcessing(false);
       } else if (type === 'suggestions') {
         setSuggestedColors(suggestions);
         setIsSuggesting(false);
-      } else {
-        console.error('Pixelator Worker Error:', message);
+      } else if (type === 'suggest-error') {
+        console.error('Color search failed:', message);
         setIsSuggesting(false);
+      } else {
+        failProcessing(message);
       }
-      setIsProcessing(false);
     };
     workerRef.current = w;
     return w;
-  }, [pinFitToScreen]);
+  }, [failProcessing]);
 
-  // Initialize Worker
+  // End the worker with the dialog
+  useEffect(() => () => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+  }, []);
+
+  // Start fresh whenever the dialog opens or the layer's picture changes
   useEffect(() => {
+    jobIdRef.current++; // ignore a picture still loading for the old job
     createWorker();
-    return () => {
-      workerRef.current?.terminate();
-    };
-  }, [createWorker]);
+    clearResult();
+    setProcessError(null);
+  }, [isOpen, layer.id, layer.imageData, createWorker, clearResult]);
 
   // Sync display strings when targets change
   useEffect(() => { setDisplayHeight(String(targetHeight)); }, [targetHeight]);
@@ -395,7 +431,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
         setOriginalWidth(img.width);
         // Only reset target dims on first open (don't clobber persisted settings)
         setTargetHeight(h => {
-          const newW = Math.round(h * img.width / img.height);
+          const newW = toSize(h * img.width / img.height);
           setTargetWidth(newW);
           setDisplayWidth(String(newW));
           return h;
@@ -492,9 +528,13 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     const currentJobId = ++jobIdRef.current;
 
     setIsProcessing(true);
+    setProcessError(null);
 
     // Load image to get ImageData
     const img = new Image();
+    img.onerror = () => {
+      if (currentJobId === jobIdRef.current) failProcessing('The layer picture could not be read.');
+    };
     img.onload = () => {
       // If another processImage call happened while loading, bail out
       if (currentJobId !== jobIdRef.current) return;
@@ -511,7 +551,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
       const palette = getPalette();
 
       // Use explicitly set target dimensions (aspect ratio maintained by UI handlers)
-      const tw = targetWidth > 0 ? targetWidth : Math.round(targetHeight * img.width / img.height);
+      const tw = targetWidth > 0 ? targetWidth : toSize(targetHeight * img.width / img.height);
 
       workerRef.current?.postMessage({
         imageData,
@@ -548,7 +588,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
           clusterCleanup,
           clusterMinSize,
           colorStats: [],
-          samplingMask: samplingMaskEnabled && samplingMask ? Array.from(samplingMask) : null,
+          samplingMask: samplingMaskEnabled && samplingMask ? samplingMask : null,
           samplingMaskWidth: samplingMaskDims?.w || 0,
           samplingMaskHeight: samplingMaskDims?.h || 0,
         }
@@ -556,7 +596,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     };
     img.src = layer.imageData;
 
-  }, [layer.imageData, targetHeight, targetWidth, ditherMethod, ditherStrength, getPalette, resamplingMethod, paletteMode, autoColorCount, brightness, contrast, saturation, vibrance, bcsEnabled, preprocessSharpening, preprocessSharpeningStrength, preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, filterTrivialColors, trivialThreshold, trivialThresholdMode, colorMatchAlgorithm, preserveDetailThreshold, pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm, serpentineDither, gammaCorrectDither, outlineConsistency, outlineColors, clusterCleanup, clusterMinSize, createWorker, samplingMaskEnabled, samplingMask, samplingMaskDims]);
+  }, [layer.imageData, targetHeight, targetWidth, ditherMethod, ditherStrength, getPalette, resamplingMethod, paletteMode, autoColorCount, brightness, contrast, saturation, vibrance, bcsEnabled, preprocessSharpening, preprocessSharpeningStrength, preprocessBilateral, preprocessBilateralStrength, preprocessEdgeDetect, filterTrivialColors, trivialThreshold, trivialThresholdMode, colorMatchAlgorithm, preserveDetailThreshold, pixeloeThickness, pixeloePatchSize, edgeDetectBlur, edgeDetectAlgorithm, serpentineDither, gammaCorrectDither, outlineConsistency, outlineColors, clusterCleanup, clusterMinSize, createWorker, failProcessing, samplingMaskEnabled, samplingMask, samplingMaskDims]);
 
   // Debounced Effect
   useEffect(() => {
@@ -755,6 +795,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
     setIsSuggesting(true);
 
     const img = new Image();
+    img.onerror = () => setIsSuggesting(false);
     img.onload = () => {
       const canvas = document.createElement('canvas');
       canvas.width = img.width;
@@ -772,7 +813,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
           palette,
           numSuggestions: suggestCount,
           preferDistinct: preferDistinctColors,
-          samplingMask: samplingMaskEnabled && samplingMask ? Array.from(samplingMask) : null,
+          samplingMask: samplingMaskEnabled && samplingMask ? samplingMask : null,
           samplingMaskWidth: samplingMaskDims?.w || 0,
           samplingMaskHeight: samplingMaskDims?.h || 0,
         }
@@ -1127,7 +1168,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         if (!isNaN(v) && v > 0) {
                           setTargetWidth(v);
                           if (aspectRatioLocked && originalWidth > 0) {
-                            const h = Math.round(v * originalHeight / originalWidth);
+                            const h = toSize(v * originalHeight / originalWidth);
                             setTargetHeight(h);
                           }
                         }
@@ -1147,7 +1188,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         if (!isNaN(v) && v > 0) {
                           setTargetHeight(v);
                           if (aspectRatioLocked && originalHeight > 0) {
-                            const w = Math.round(v * originalWidth / originalHeight);
+                            const w = toSize(v * originalWidth / originalHeight);
                             setTargetWidth(w);
                           }
                         }
@@ -1188,7 +1229,7 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
                         const h = Number(e.target.value);
                         setTargetHeight(h);
                         if (aspectRatioLocked && originalHeight > 0) {
-                          setTargetWidth(Math.round(h * originalWidth / originalHeight));
+                          setTargetWidth(toSize(h * originalWidth / originalHeight));
                         }
                       }
                     }}
@@ -2193,7 +2234,11 @@ const PixelatorModal: React.FC<PixelatorModalProps> = ({ isOpen, onClose, layer 
               </div>
             ) : (
               <div className="absolute inset-0 flex items-center justify-center text-gray-500">
-                Click Execute to generate preview
+                {processError ? (
+                  <span role="alert" className="px-6 text-center text-red-400">
+                    Could not process this image. {processError}
+                  </span>
+                ) : isProcessing ? null : 'Click Execute to generate preview'}
               </div>
             )}
           </div>

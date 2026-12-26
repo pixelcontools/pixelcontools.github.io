@@ -10,7 +10,7 @@ PixelConnect is a **pixel-perfect image compositor** for pixel artists. It runs 
 - **Zustand 4.4** for state management (single store, no Redux)
 - **Vite 7.3** for builds → output to `docs/`
 - **Tailwind CSS 3.3** for styling
-- **HTML5 Canvas API** for rendering (pixel-perfect, no WebGL)
+- **HTML5 Canvas API** for rendering (pixel-perfect, no WebGL except to read exact pixels for Draw (`drawPixels.ts`))
 - **Web Workers** for background image processing (pixelator)
 - **IndexedDB** for local project persistence (auto-save every 2s)
 - **@imgly/background-removal** for AI bg removal (ONNX via CDN)
