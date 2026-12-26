@@ -266,6 +266,11 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     if (paintMask && !paintMask[i]) return;
     // Judged by the visible picture, so it also works on an empty layer above it.
     if (options.lockAlpha && !(word ? target[i] || flat[i] : elsewhere(i))) return;
+    if (options.lockAlpha && word) {
+      const own = target[i];
+      if (own) word = ((word & 0xffffff) | (own & 0xff000000)) >>> 0;
+      else if (flat[i] >>> 24 !== 255) return; // painting above a soft pixel would make it more solid
+    }
     set(x, y, word);
   }
 
@@ -322,11 +327,12 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     mask = next && next.includes(1) ? next : null;
     bounds = undefined;
   }
-  function setLayers(next: readonly DrawLayer[], nextActive = active) {
+  /** `redraw` is false when the picture stays the same, such as for a new name. */
+  function setLayers(next: readonly DrawLayer[], nextActive = active, redraw = true) {
     stateBefore ??= { layers, active };
     layers = next;
     active = nextActive;
-    staleAll();
+    if (redraw) staleAll();
   }
   function restore(state: LayerState) {
     layers = state.layers;
@@ -682,15 +688,22 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     }
     return { ...box, words, inside };
   }
-  /** Take a float off the layer, then lay `next` down in its place. */
-  function relocate(from: Float, next: Float) {
+  /** Take a float off the layer, then lay `next` down in its place. Returns how many pixels fell outside. */
+  function relocate(from: Float, next: Float): number {
+    let lost = 0;
     for (let k = 0; k < from.words.length; k++) if (from.words[k]) set(from.x + k % from.w, from.y + Math.floor(k / from.w), 0);
     for (let k = 0; k < next.words.length; k++) {
       const x = next.x + k % next.w, y = next.y + Math.floor(k / next.w);
-      if (next.words[k] && x >= 0 && x < width && y >= 0 && y < height) set(x, y, next.words[k]);
+      if (!next.words[k]) continue;
+      if (x >= 0 && x < width && y >= 0 && y < height) set(x, y, next.words[k]);
+      else lost++;
     }
     if (next.inside) setMask(placeMask(next.inside, next));
+    return lost;
   }
+  /** Tells the user about pixels that fell outside the image, or ''. */
+  const cutOff = (lost: number, back: string) => (!lost ? ''
+    : `${lost.toLocaleString()} ${lost === 1 ? 'pixel' : 'pixels'} did not fit and ${lost === 1 ? 'was' : 'were'} cut off. ${back}`);
   let moving: { from: Float; dx: number; dy: number } | null = null;
   let moved: { from: Float; dx: number; dy: number; revision: number; layer: number } | null = null;
   function beginMove(): string {
@@ -699,7 +712,7 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
       const why = begin();
       if (why) return why;
       travel(true);
-      redo.pop();
+      bytes -= redo.pop()!.bytes;
       moving = { from: moved.from, dx: moved.dx, dy: moved.dy };
       moveBy(0, 0);
       return '';
@@ -725,6 +738,7 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     moving = null;
     if (finish('move')) moved = { from: done.from, dx: done.dx + dx, dy: done.dy + dy, revision, layer: active };
   }
+  /** Returns why it can't, how much was cut off, or ''. */
   function transform(kind: TransformKind): string {
     const why = begin();
     if (why) return why;
@@ -741,9 +755,9 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
         if (inside) inside[ny * nw + nx] = from.inside![y * w + x];
       }
     }
-    relocate(from, { words, inside, w: nw, h: nh, x: from.x + Math.trunc((w - nw) / 2), y: from.y + Math.trunc((h - nh) / 2) });
+    const lost = relocate(from, { words, inside, w: nw, h: nh, x: from.x + Math.trunc((w - nw) / 2), y: from.y + Math.trunc((h - nh) / 2) });
     finish('transform');
-    return '';
+    return cutOff(lost, 'Undo brings them back.');
   }
   function copy(allLayers = false): Clip | null {
     flush();
@@ -756,9 +770,11 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
   function insert(layer: DrawLayer, at: number) {
     setLayers([...layers.slice(0, at), layer, ...layers.slice(at)], layer.id);
   }
+  /** Returns why it can't, how much was cut off, or ''. */
   function addLayer(clip?: Clip, name?: string): string {
     if (layers.length >= MAX_LAYERS) return `Up to ${MAX_LAYERS} layers.`;
     const pixels = new Uint32Array(size), id = nextId++;
+    let lost = 0;
     if (clip) {
       // Keep the copied position when it fits, otherwise center it.
       const fits = clip.x >= 0 && clip.y >= 0 && clip.x + clip.w <= width && clip.y + clip.h <= height;
@@ -766,12 +782,13 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
       for (let k = 0; k < clip.words.length; k++) {
         const x = ox + k % clip.w, y = oy + Math.floor(k / clip.w);
         if (x >= 0 && x < width && y >= 0 && y < height) pixels[y * width + x] = clip.words[k];
+        else if (clip.words[k]) lost++;
       }
       setMask(null);
     }
     insert({ id, name: name ?? `Layer ${id}`, visible: true, locked: false, opacity: 1, pixels }, indexOf(active) + 1);
     finish('layer');
-    return '';
+    return cutOff(lost, 'Undo removes the new layer.');
   }
   /** Copy every visible pixel of these colors to a new layer on top. */
   function layerFromColors(words: readonly number[], name: string): string {
@@ -797,10 +814,14 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     setLayers(rest, rest[Math.max(0, at - 1)].id);
     finish('layer');
   }
-  function mergeDown() {
+  /** Returns why it can't merge, or ''. */
+  function mergeDown(): string {
     const at = indexOf(active);
-    if (at < 1) return;
-    const top = layers[at], under = layers[at - 1], pixels = under.pixels.slice();
+    if (at < 1) return '';
+    const top = layers[at], under = layers[at - 1];
+    if (under.locked) return `"${under.name}" is locked.`;
+    if (!under.visible) return `"${under.name}" is hidden. Show it before merging.`;
+    const pixels = under.pixels.slice();
     if (top.visible) {
       const stack = [top, under];
       for (let i = 0; i < size; i++) if (top.pixels[i]) pixels[i] = blend(stack, i);
@@ -811,6 +832,7 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
       for (let i = 0; i < size; i++) if (!top.pixels[i] && pixels[i]) pixels[i] = blend([under], i);
     }
     finish('layer');
+    return '';
   }
   function moveLayer(id: number, to: number) {
     const from = indexOf(id), next = layers.slice();
@@ -820,7 +842,7 @@ export function createDrawDoc(source: Uint8ClampedArray, width: number, height: 
     finish('layer');
   }
   function setLayer(id: number, props: Partial<Pick<DrawLayer, 'name' | 'visible' | 'locked' | 'opacity'>>) {
-    setLayers(layers.map(l => (l.id === id ? { ...l, ...props } : l)));
+    setLayers(layers.map(l => (l.id === id ? { ...l, ...props } : l)), active, 'visible' in props || 'opacity' in props);
     finish('props:' + id + Object.keys(props).join(), 'opacity' in props);
   }
 

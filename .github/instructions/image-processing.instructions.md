@@ -38,9 +38,11 @@ Runs in a Web Worker for non-blocking processing:
 - Color-matching algorithms: Euclidean, OKLab, CIEDE2000, Manhattan, Weighted Euclidean
 - Posts back processed `ImageData`
 - Communication via `postMessage()` / `onmessage`
-- **Resample in premultiplied alpha.** `resampleBilinear` and `resampleLanczos` weight RGB by alpha and divide by summed alpha. Canvas `getImageData` returns RGB=0 under alpha=0, so a plain per-channel average darkens cutout edges to alpha/255 of their true brightness (dark, speckled outlines on background-removed images). Any new step that mixes neighboring pixels must do the same; `applySharpening`, `applyBilateralFilter` and `pixeloeOutlineExpansion` still read RGB from transparent neighbors.
+- **Resample in premultiplied alpha.** `resampleBilinear` and `resampleLanczos` weight RGB by alpha and divide by summed alpha. Canvas `getImageData` returns RGB=0 under alpha=0, so a plain per-channel average darkens cutout edges to alpha/255 of their true brightness (dark, speckled outlines on background-removed images). Any new step that mixes neighboring pixels must do the same or skip transparent neighbors, as `applySharpening` and `applyBilateralFilter` do. `applyEdgeDetection` (on purpose, some like the outline) and `pixeloeOutlineExpansion` still read RGB from them.
+- **Map output to source pixels as `Math.floor(x * srcW / dstW)`**, multiplying first. `x * (srcW / dstW)` can land just below a whole number.
+- **One Pixelator per layer** (`key={layer.id}`), and its result is cleared when it opens or the layer's picture changes. Only the current worker may set a result.
 
-- **Auto palette**: `autoColors > 0` runs seeded k-means++ on the resized image and uses the result as the palette, so dithering and later steps treat it like any other. "Find missing colors" uses the same `kmeans()` on the source image.
+- **Auto palette**: `autoColors > 0` runs seeded k-means++ on the resized image and uses the result as the palette, so dithering and later steps treat it like any other. "Add colors from k-means" uses the same `kmeans()` on the source image.
 - **Eyedropper and Gradient Picker** read colors, positions and zoom from the original image. "View current pixelation" only changes what is drawn; never point the pixel cache at the pixelated image.
 
 ## Rotation (`rotatePixels.ts`, `rotate.worker.ts`)
@@ -54,12 +56,14 @@ Runs in a Web Worker for non-blocking processing:
 - Write pixels with `put()` (respects selection and lock) or `set()` (does not). Never write to a layer's array directly, or undo and the flattened picture miss it.
 - Draw opens on an empty "Edits" layer, so a tool that reads only the active layer finds nothing. Read `flat` (the visible picture) and write to the active layer, or return `nothing(verb)` to say which layer has the pixels.
 - The paint mask (`setPaintMask()`) is fixed when a color joins it and is not part of undo. `put()` enforces it.
+- Loading goes through WebGL (`readExact()` in `drawPixels.ts`) when the picture has translucent pixels, because a 2D canvas rounds their colors. It is tested on known pixels first and falls back to the canvas.
 - Pixels are RGBA words and are saved with `encodePngExact()`. Don't pass results through a canvas: that changes translucent colors.
 - Draw anything that sits on top of the picture in the overlay SVG, in image pixels, like `drawGrid()`. Repeating CSS backgrounds are rounded per tile and drift; a separate canvas gets rounded on its own.
 
 ## Export Pipeline
 
-1. Create offscreen canvas at `canvasWidth × canvasHeight × scaleMultiplier`
+0. Load every visible layer first. One that fails stops the export and is named; never hand over a partial file.
+1. Create offscreen canvas at `canvasWidth × canvasHeight × scaleMultiplier`. A size the browser cannot store throws `ExportTooLargeError`, whose message goes to the user
 2. Set `imageSmoothingEnabled = false`
 3. Composite visible layers (sorted by zIndex, filter out preview layers)
 4. Apply export border if `exportBorderEnabled` (width from `exportBorderWidth`, color from `exportBorderColor`)

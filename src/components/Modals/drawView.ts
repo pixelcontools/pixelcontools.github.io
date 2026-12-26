@@ -34,6 +34,8 @@ export interface DrawOptions {
 
 export interface DrawHandle {
   requestClose(): void;
+  /** Whether closing now would lose something. */
+  hasUnsaved(): boolean;
   refreshOwned(): void;
   destroy(): void;
 }
@@ -1441,7 +1443,17 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     const off: Record<string, boolean> = { merge: at < 1, down: at < 1, up: at === draft.layers.length - 1, trash: draft.layers.length < 2 };
     for (const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('[data-layer]'))) btn.disabled = Boolean(off[btn.dataset.layer!]);
   }
-  opacity.oninput = () => { draft.setLayer(draft.active, { opacity: Number(opacity.value) / 100 }); refresh(); };
+  // Redrawing a large image takes longer than a slider step, so do one per frame.
+  let opacityFrame = 0, opacityNext = { id: 0, value: 1 };
+  opacity.oninput = () => {
+    opacityNext = { id: draft.active, value: Number(opacity.value) / 100 };
+    opacityFrame ||= requestAnimationFrame(() => {
+      opacityFrame = 0;
+      draft.setLayer(opacityNext.id, { opacity: opacityNext.value });
+      refresh();
+    });
+  };
+  cleanups.push(() => cancelAnimationFrame(opacityFrame));
   const layerActions: Record<string, () => string | void> = {
     add: () => draft.addLayer(),
     copy: () => draft.duplicateLayer(),
@@ -1748,7 +1760,11 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
     if (!within || !['pencil', 'eraser', 'line', 'shape', 'fill', 'gradient'].includes(key)) return error.textContent ?? '';
     const wall = draft.blockedBy(p.x, p.y);
     if (wall) return `Outside the ${wall}.`;
-    if (key !== 'eraser' || !alphaOf(draft.wordAt(p.x, p.y))) return '';
+    const alpha = alphaOf(draft.wordAt(p.x, p.y));
+    if (key !== 'eraser' && settings.lockAlpha && alpha && alpha < 255 && !draft.wordAt(p.x, p.y, false)) {
+      return 'That pixel is partly transparent. Paint on its own layer to keep it.';
+    }
+    if (key !== 'eraser' || !alpha) return '';
     if (!draft.wordAt(p.x, p.y, false)) return draft.nothing('erase', p);
     return settings.lockAlpha ? 'Transparency is locked.' : '';
   }
@@ -1866,12 +1882,13 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
   }
 
   // ── Close, apply ──────────────────────────────────────────────────────
+  const hasUnsaved = () => draft.dirty || draft.layers.some(l => l.id !== 1 && l.pixels.some(Boolean));
   function requestClose() {
     if (menu) return closeMenu();
     if (panel) return dismiss();
     if (compose) return compose();
     if (stroke) return cancelStroke();
-    if (!saving && ((!draft.dirty && draft.layers.every(l => l.id === 1 || !l.pixels.some(Boolean))) || window.confirm('Discard your unapplied drawing?'))) options.close();
+    if (!saving && (!hasUnsaved() || window.confirm('Discard your unapplied drawing?'))) options.close();
   }
   get('.pe-cancel').onclick = requestClose;
   save.onclick = () => {
@@ -2018,6 +2035,7 @@ export function mountDraw(root: HTMLElement, options: DrawOptions): DrawHandle {
 
   return {
     requestClose,
+    hasUnsaved,
     refreshOwned: () => palette.refreshOwned(),
     destroy() {
       for (const fn of cleanups) fn();

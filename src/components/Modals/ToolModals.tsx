@@ -51,7 +51,9 @@ function ToolModals() {
         const layerId = toolLayerIds[tool];
         const layer = layerId ? layers.find((l) => l.id === layerId) : undefined;
         if (!layer) return null;
-        return <Modal key={tool} isOpen={activeTool === tool} onClose={closeTool} layer={layer} />;
+        // One Pixelator per layer, so a result can never be applied to another one
+        const key = tool === 'pixelator' ? `${tool}-${layer.id}` : tool;
+        return <Modal key={key} isOpen={activeTool === tool} onClose={closeTool} layer={layer} />;
       })}
       {activeLayer && FRESH_TOOL_MODALS.filter(([tool]) => tool === activeTool).map(([tool, Modal]) => (
         <Modal key={`${tool}-${activeLayer.id}`} isOpen onClose={closeTool} layer={activeLayer} />

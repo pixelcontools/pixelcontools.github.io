@@ -24,10 +24,13 @@
 
 ### Changed
 - **Draw** opens with an empty "Edits" layer on top of the original. Fill, Eyedropper, Select by color, Replace, Outline, Copy and Lock transparency follow the visible picture, so they work from that layer.
-- **Pixelator palette options** are now Preset, Custom, Auto (from image) and Original colors. Auto is the old K-Means checkbox from "No Recoloring", and now works with dithering. Suggest Colors is now "Find missing colors". Custom's tools are grouped into "Add colors" and "Clean up". Old settings and profiles carry over.
+- **Pixelator palette options** are now Preset, Custom, Auto (from image) and Original colors. Auto is the old K-Means checkbox from "No Recoloring", and now works with dithering. Suggest Colors is now "Add colors from k-means". Custom's tools are grouped into "Add colors" and "Clean up". Old settings and profiles carry over.
 - Pixelator profiles now remember the palette option.
 - Pixelator no longer warns about semi-transparent pixels.
 - **Crop, Transparency Mask and Background Removal** now use the same layout as Pixelator, Text and Shape: controls in a left sidebar with Apply and Cancel pinned under them, and the preview (with its zoom buttons) on the right. On a portrait phone the controls sit below the preview.
+- **Pixelator: Cluster Cleanup** now joins small specks to their surroundings until none are left. It used to swap specks that touched each other, so many stayed. Profiles that use it will look cleaner.
+- **Pixelator: Preserve Detail** now works. It had no effect before, so saved settings above 0 start to change the result.
+- **Draw: Lock transparency** keeps soft pixels soft. On a layer above, it leaves partly transparent pixels alone and says why.
 
 ### Improved
 - **Draw:** clicking the picture to close a menu no longer draws or drops the selection.
@@ -35,6 +38,9 @@
 - Background Removal keeps one decoded copy of the image and stores undo steps as mask snapshots (capped at 30) instead of a full PNG per step; Click Remove is about twice as fast.
 - The first-visit demo image is 1024×700 instead of 4096×2799.
 - `npm run lint` passes.
+- **Draw:** renaming or locking a layer is instant, and the opacity slider keeps up on large images.
+- **Draw:** turning or pasting something too big for the image says how many pixels were cut off.
+- **Export Image** shows the size of the picture in pixels.
 - Agent workflow documentation: added pre/post-edit checklist to `copilot-instructions.md`
 - Expanded `applyTo` coverage in instruction files (`projectSerializer.ts`, `PropertyPanel/**`)
 - Corrected store-patterns docs to reflect `useAutoHistory` auto-push behavior
@@ -42,13 +48,24 @@
 ### Fixed
 - The Background Removal lasso outline stays 1 px wide at any zoom.
 - Pixelator preview controls wrap on narrow screens so the buttons stay reachable.
-- AI background removal works again: the production bundle shipped an unresolvable `import("onnxruntime-web")`, and Safari builds without `OffscreenCanvas.convertToBlob` failed at the last step.
 - Fit to screen and zooming out (buttons, wheel, keys, pinch) can go below 25%, so large images open whole instead of cropped.
 - Background Removal: a failed AI run no longer leaves an undo step; Click Remove started on transparent pixels no longer spreads into opaque pixels of the same hidden color; Restore brings back the original alpha; the −/+ buttons zoom around the view center.
 - PNG export now excludes temporary on-canvas preview layers (text/shape/flip-rotate editors), so an open editor preview can no longer leak into the exported image.
 - **Undo** reaches the previous state in one press after using a tool, and can no longer be followed by a lost step when you undo and then make a new change.
 - **Shift+Left / Shift+Right** nudge the selected layers 10 px at a time.
 - **Draw** and **Ownership** open from the phone's Tools tab.
+- **Pixelator:** Apply could save one layer's picture onto another. Opening it for a different or changed layer now starts empty, and Apply waits for the new preview.
+- **Draw:** nudging with the arrow keys no longer deletes older undo steps on large layers.
+- **Draw:** Apply no longer changes the colors of partly transparent pixels you did not touch. Safari may still round them.
+- **Draw:** closing or reloading the tab asks first when there is an unapplied drawing.
+- **Draw:** Merge down onto a hidden or locked layer is refused with a reason. It used to hide the picture or change the locked layer.
+- **Export Image:** an export that is too large for the browser, or has a layer that cannot be read, now says so. It used to do nothing or leave the layer out.
+- **Pixelator:** smoothing and sharpening no longer darken or lighten the edges of pictures with a transparent background.
+- **Pixelator:** Add colors from k-means looks at the whole picture and leaves out colors you already have.
+- **Pixelator:** Nearest no longer picks the wrong pixel at some sizes, such as 49x.
+- **Pixelator:** very thin images work, and a failure shows a message.
+- Saved project thumbnails no longer depend on the browser remembering the images.
+- **Background removal:** AI Auto works again on the live site. It stopped at once with "Failed to resolve module specifier 'onnxruntime-web'" because the published build left that module out. Older Safari versions also failed at the last step.
 - **Draw:** the selection outline follows the pixels while you drag them. It used to stay behind until you let go.
 - **Pixelator:** the Eyedropper and Gradient Picker always take colors from the original image. With "View current pixelation" on, they took them from the pixelated one. Turning it on or off also keeps the line you drew.
 - **Flip / Rotate, Text and Shape on phones:** "Preview on canvas" now shows the canvas inside the dialog, which covers the real one. Text and Shape also show their preview again; it was cut off.
@@ -56,7 +73,7 @@
 - A long layer name no longer pushes a dialog's close button off the screen.
 - Pixelator: editing a K-Means color no longer empties the Custom palette, and removing one works. Prune and Remove also work on base colors. Replacing an existing Custom palette asks first.
 - Pixelator: the same image and settings always give the same Auto colors.
-- Pixelator: Find missing colors works with an empty palette, the swatch menu stays on screen, and resetting settings selects the default preset.
+- Pixelator: Add colors from k-means works with an empty palette, the swatch menu stays on screen, and resetting settings selects the default preset.
 - Saving, exporting, reloading or undoing while a text or shape is being edited no longer hides that layer or leaves the temporary preview behind.
 - Pixelator: images with a removed/transparent background no longer get dark, speckled edges when resized with Bilinear or Lanczos. Resampling now weights color by alpha (premultiplied), so the hidden color under transparent pixels can't bleed into the outline — this also removes the stray dark palette pixels those edges used to snap to.
 - Transparency Mask preview zoom can now be preserved while adjusting the threshold by disabling Pin Fit, matching Pixelator preview behavior.

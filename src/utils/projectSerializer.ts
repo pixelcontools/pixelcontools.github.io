@@ -160,12 +160,12 @@ async function validateLayerImages(layers: { name: string; imageData: string }[]
 /**
  * Load image from data URL
  */
-function loadImage(dataUrl: string): Promise<HTMLImageElement> {
+function loadImage(dataUrl: string, timeoutMs = 5000): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const timeout = setTimeout(() => {
       reject(new Error('Image load timeout'));
-    }, 5000);
+    }, timeoutMs);
 
     img.onload = () => {
       clearTimeout(timeout);
@@ -181,8 +181,65 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   });
 }
 
+/** The browser cannot make a canvas or PNG this large. `fits` is the largest smaller scale that works, or 0. */
+export class ExportTooLargeError extends Error {
+  constructor(width: number, height: number, scale: number, fits: number) {
+    super(
+      `${scale}x would be ${width} × ${height} pixels, which is too large for this browser. ` +
+      (fits ? `Try ${fits}x, or` : 'Please') + ' use "Crop Canvas to Layers" first.'
+    );
+    this.name = 'ExportTooLargeError';
+  }
+}
+
+/** Too-large canvases may fail quietly: drawing works, but nothing is stored. */
+function canStorePixels(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  try {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(width - 1, height - 1, 1, 1);
+    // Only the alpha: browsers that block tracking may change the color slightly
+    const alpha = ctx.getImageData(width - 1, height - 1, 1, 1).data[3];
+    ctx.clearRect(width - 1, height - 1, 1, 1);
+    return alpha > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** A PNG of the canvas, or null when the browser cannot make one. */
+function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob(resolve, 'image/png');
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** Safari keeps canvas memory until the canvas is emptied, so a second export could fail. */
+function freeCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = canvas.height = 0;
+}
+
+/** The largest offered scale below this one that the browser can really export, or 0. */
+async function largestScaleThatFits(width: number, height: number, below: number): Promise<number> {
+  for (const scale of [4, 2, 1]) {
+    if (scale >= below) continue;
+    const canvas = document.createElement('canvas');
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext('2d');
+    const works = ctx !== null && canStorePixels(ctx, canvas.width, canvas.height) && (await canvasToPng(canvas)) !== null;
+    freeCanvas(canvas);
+    if (works) return scale;
+  }
+  return 0;
+}
+
 /**
- * Export canvas to PNG blob at specified scale
+ * Export canvas to PNG blob at specified scale. The result is complete, or this
+ * throws an error whose message can be shown to the user.
  */
 export async function exportCanvasToPNG(
   layers: Layer[],
@@ -192,14 +249,30 @@ export async function exportCanvasToPNG(
   backgroundColor: string | null = null,
   canvasConfig?: { exportBorderEnabled?: boolean; exportBorderColor?: string; exportBorderWidth?: number }
 ): Promise<Blob> {
+  // Render visible layers sorted by z-index
+  const sortedLayers = [...layers]
+    .filter((layer) => layer.visible)
+    .sort((a, b) => a.zIndex - b.zIndex);
+
+  // Load them all before making the large canvas. A missing layer stops the export.
+  const images = await Promise.all(sortedLayers.map(async (layer) => {
+    try {
+      return await loadImage(layer.imageData, 30_000);
+    } catch {
+      throw new Error(`"${layer.name}" could not be read, so nothing was exported.`);
+    }
+  }));
+
   const exportCanvas = document.createElement('canvas');
   exportCanvas.width = width * scale;
   exportCanvas.height = height * scale;
+  const tooLarge = async () => {
+    freeCanvas(exportCanvas);
+    return new ExportTooLargeError(width * scale, height * scale, scale, await largestScaleThatFits(width, height, scale));
+  };
 
   const ctx = exportCanvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Failed to get canvas context');
-  }
+  if (!ctx || !canStorePixels(ctx, exportCanvas.width, exportCanvas.height)) throw await tooLarge();
 
   // CRITICAL: Disable image smoothing
   ctx.imageSmoothingEnabled = false;
@@ -216,21 +289,11 @@ export async function exportCanvasToPNG(
     ctx.fillRect(0, 0, width, height);
   }
 
-  // Render visible layers sorted by z-index
-  const sortedLayers = [...layers]
-    .filter((layer) => layer.visible)
-    .sort((a, b) => a.zIndex - b.zIndex);
-
-  for (const layer of sortedLayers) {
-    try {
-      const img = await loadImage(layer.imageData);
-      ctx.globalAlpha = layer.opacity ?? 1;
-      ctx.drawImage(img, layer.x, layer.y);
-      ctx.globalAlpha = 1;
-    } catch (error) {
-      console.warn(`Failed to export layer ${layer.name}:`, error);
-    }
-  }
+  sortedLayers.forEach((layer, i) => {
+    ctx.globalAlpha = layer.opacity ?? 1;
+    ctx.drawImage(images[i], layer.x, layer.y);
+    ctx.globalAlpha = 1;
+  });
 
   // Draw export border if enabled (drawn last, on top of all layers)
   if (canvasConfig?.exportBorderEnabled) {
@@ -242,12 +305,8 @@ export async function exportCanvasToPNG(
     ctx.strokeRect(half, half, width - bw, height - bw);
   }
 
-  return new Promise((resolve) => {
-    exportCanvas.toBlob((blob) => {
-      if (!blob) {
-        throw new Error('Failed to create PNG blob');
-      }
-      resolve(blob);
-    }, 'image/png');
-  });
+  const blob = await canvasToPng(exportCanvas);
+  if (!blob) throw await tooLarge();
+  freeCanvas(exportCanvas);
+  return blob;
 }

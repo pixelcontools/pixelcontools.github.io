@@ -239,7 +239,7 @@ function FileOperations({ variant = 'toolbar', onAction }: FileOperationsProps) 
           </button>
           <div className="flex items-center pr-3">
             <button role="menuitem" className={`${item} flex-1`} onClick={run(handleExportPNG)}>
-              Export PNG<span className={sub}>at {exportScale}x scale</span>
+              Export PNG<span className={sub}>{project.canvas.width * exportScale} × {project.canvas.height * exportScale} pixels</span>
             </button>
             {/* appearance-none: iOS otherwise draws a light native control that ignores the colors */}
             <div className="relative">
@@ -325,7 +325,7 @@ function FileOperations({ variant = 'toolbar', onAction }: FileOperationsProps) 
                     {[1, 2, 4, 8].map(s => <option key={s} value={s}>{s}x</option>)}
                   </select>
                 </div>
-                <div className="text-xs text-gray-500">PNG at {exportScale}x scale</div>
+                <div className="text-xs text-gray-500">PNG, {project.canvas.width * exportScale} × {project.canvas.height * exportScale} pixels</div>
               </button>
               <div className="border-t border-border" />
               <button
