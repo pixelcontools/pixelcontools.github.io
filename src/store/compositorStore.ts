@@ -102,7 +102,8 @@ interface CompositorStore extends AppState {
   setProjectMetadata: (metadata: Partial<ProjectMetadata>) => void;
 
   // Layer operations
-  addLayer: (layer: Omit<Layer, 'id'> & { id?: string }) => void;
+  /** `fileName`: the uploaded file behind this layer. The first one names an untitled project. */
+  addLayer: (layer: Omit<Layer, 'id'> & { id?: string }, options?: { fileName?: string }) => void;
   removeLayer: (layerId: string) => void;
   updateLayer: (layerId: string, updates: Partial<Layer>) => void;
   duplicateLayer: (layerId: string) => void;
@@ -223,13 +224,18 @@ const useCompositorStore = create<CompositorStore>()(
       },
 
       // Layer operations
-      addLayer: (layer: Omit<Layer, 'id'> & { id?: string }) => {
+      addLayer: (layer: Omit<Layer, 'id'> & { id?: string }, options?: { fileName?: string }) => {
         const newId = layer.id || `layer_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
         set((state) => {
           const isFirstLayer = state.project.layers.length === 0;
+          // Only while the name is still the default: a name the user chose stays
+          const nameFromFile = isFirstLayer && state.project.projectName === DEFAULT_PROJECT_DATA.projectName
+            ? options?.fileName?.replace(/\.[^.]*$/, '').trim()
+            : undefined;
           return {
             project: {
               ...state.project,
+              projectName: nameFromFile || state.project.projectName,
               layers: [
                 ...state.project.layers,
                 {

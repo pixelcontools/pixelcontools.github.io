@@ -99,7 +99,7 @@ function LayerPanel({ hideTitle = false, compact = false }: LayerPanelProps) {
           opacity: 1.0,
           width,
           height,
-        });
+        }, { fileName: file.name });
 
         // console.log(`[DEBUG] Layer added: ${file.name}`);
       } catch (error) {

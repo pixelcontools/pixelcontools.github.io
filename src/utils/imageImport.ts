@@ -37,7 +37,7 @@ export async function addImageFilesAsLayers(files: FileList | File[]): Promise<v
         opacity: 1.0,
         width: img.naturalWidth,
         height: img.naturalHeight,
-      });
+      }, { fileName: file.name });
       // Select the newly added layer
       const layers = useCompositorStore.getState().project.layers;
       if (layers.length > 0) {

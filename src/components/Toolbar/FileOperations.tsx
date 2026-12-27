@@ -185,7 +185,7 @@ function FileOperations({ variant = 'toolbar', onAction }: FileOperationsProps) 
             zIndex: useCompositorStore.getState().project.layers.length,
             visible: true, locked: false, opacity: 1.0,
             width: img.naturalWidth, height: img.naturalHeight,
-          });
+          }, { fileName: file.name });
         } catch (error) {
           alert(`Error loading image ${file.name}: ${error instanceof Error ? error.message : 'Unknown error'}`);
         }

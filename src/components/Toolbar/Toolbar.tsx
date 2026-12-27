@@ -164,8 +164,9 @@ function Toolbar({ onHelpClick }: { onHelpClick?: () => void }) {
               setTempName(project.projectName);
               setIsEditingName(true);
             }}
-            className="flex-1 text-left px-2 py-1 text-gray-300 hover:text-white hover:bg-canvas-bg rounded transition-colors truncate"
-            title="Click to rename project"
+            // Capped: a long file name would otherwise push the toolbar onto a second row
+            className="flex-1 max-w-[10rem] xl:max-w-[20rem] text-left px-2 py-1 text-gray-300 hover:text-white hover:bg-canvas-bg rounded transition-colors truncate"
+            title={`${project.projectName} (click to rename)`}
             aria-label="Rename project"
           >
             {project.projectName}

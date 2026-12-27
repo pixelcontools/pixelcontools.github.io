@@ -41,7 +41,7 @@ AppState
 
 ## Layer Operations
 
-- **`addLayer()`**: Assigns UUID, sets zIndex to max+1, selects new layer
+- **`addLayer()`**: Assigns UUID, sets zIndex to max+1, selects new layer. Every route that loads an image *file* passes `{ fileName }`: the first one names a project still called "Untitled"
 - **`removeLayer()`**: Removes from layers array, deselects if selected
 - **`updateLayer()`**: Partial update by layer ID — used for position, opacity, metadata changes
 - **`moveLayer()` / `moveSelectedLayers()`**: Delta-based position changes (used by arrow keys and drag)
